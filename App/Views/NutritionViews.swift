@@ -85,9 +85,7 @@ struct NutritionSummaryCard: View {
         let manual = store.day(dayKey).manualHabits.contains("food")
         let profile = store.state.profile
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                SectionLabel(title: "Tagesbilanz", systemImage: "chart.pie.fill")
-                Spacer()
+            CardHeader("Tagesbilanz", systemImage: "chart.pie.fill") {
                 if has, targets != nil {
                     Label(met ? "Im Ziel" : "Noch offen", systemImage: met ? "checkmark.seal.fill" : "circle.dashed")
                         .font(.footnote.weight(.semibold))
@@ -445,9 +443,7 @@ struct NutritionTodayCard: View {
         let kcalStatus = day.entries.isEmpty ? nil : checks.first?.status
         let protein = checks.first { $0.kind == .protein }
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionLabel(title: "Ernährung", systemImage: "fork.knife")
-                Spacer()
+            CardHeader("Ernährung", systemImage: "fork.knife") {
                 Text(targets.map { "\(NutritionFormat.kcal(day.totals.kcal)) / \(NutritionFormat.kcal($0.kcal)) kcal" } ?? "\(NutritionFormat.kcal(day.totals.kcal)) kcal")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()

@@ -25,6 +25,8 @@ struct SettingsView: View {
                 vaultSection
                 aiSection
                 mailSection
+                digestSection
+                mutedSection
                 untisSection
                 notesSection
                 calendarSection
@@ -50,9 +52,8 @@ struct SettingsView: View {
                 } footer: {
                     Text("Barcodes: Open Food Facts, offene Datenbank (ODbL), ohne Schlüssel; gefundene Produkte bleiben auf dem iPhone. Lebensmittel ohne Barcode: \(FoodDatabase.attribution) Bild- und Texterkennung laufen auf dem Gerät.")
                 }
-                Section {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                    if !store.state.bridgeErrors.isEmpty {
+                if !store.state.bridgeErrors.isEmpty {
+                    Section {
                         DisclosureGroup("Meldungen vom Plugin (\(store.state.bridgeErrors.count))") {
                             ForEach(store.state.bridgeErrors.suffix(10).reversed(), id: \.self) { e in
                                 Text(e.message).font(.footnote).foregroundStyle(.secondary)
@@ -60,6 +61,7 @@ struct SettingsView: View {
                         }
                     }
                 }
+                AppIdentitySection()
             }
             .navigationTitle("Einstellungen")
             .navigationBarTitleDisplayMode(.inline)
@@ -165,6 +167,91 @@ struct SettingsView: View {
             Text("Postfächer")
         } footer: {
             Text("Abruf nur lesend per IMAP, nichts wird als gelesen markiert. Gmail braucht ein App-Passwort: Google-Konto, Sicherheit, Bestätigung in zwei Schritten, App-Passwörter. IONOS: imap.ionos.de, Benutzername ist die volle Adresse.")
+        }
+    }
+
+    /// Accounts with a user name; whether a password is stored shows in the row.
+    private var digestCandidates: [IMAPAccount] {
+        draft.mailAccounts.filter { !$0.username.isEmpty }
+    }
+
+    private var digestSection: some View {
+        Section {
+            Toggle("Täglich zusammenfassen", isOn: $draft.digestEnabled)
+                .onChange(of: draft.digestEnabled) { _, on in
+                    guard on else { return }
+                    if draft.digestAccounts.isEmpty { draft.digestAccounts = digestCandidates.map(\.id) }
+                    // Ask in context: the switch is the reason for the notification.
+                    Task {
+                        if !(await Notifier.isAuthorized()) { _ = await Notifier.requestAuthorization() }
+                    }
+                }
+            if draft.digestEnabled {
+                DatePicker("Mitteilung um", selection: minutesBinding(\.digestMinutes), displayedComponents: .hourAndMinute)
+                if digestCandidates.isEmpty {
+                    Text("Richte oben zuerst ein Postfach ein.")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                } else {
+                    ForEach(digestCandidates) { account in
+                        Toggle(isOn: digestBinding(account.id)) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.name)
+                                Text(store.keychain.has(SecretKey.mailPassword(account.id)) ? account.username : "Passwort fehlt")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                if !(draft.useAppleIntelligence && AppleIntelligence.isAvailable) {
+                    Toggle("Mit Claude zusammenfassen", isOn: $draft.digestUseClaude)
+                        .disabled(!store.keychain.has(SecretKey.claudeKey) && claudeKey.isEmpty)
+                }
+                Text(AIRouter(settings: draft, keychain: store.keychain).digestStatusText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        } header: {
+            Text("Postfach-Resümee")
+        } footer: {
+            Text("Einmal am Tag eine Mitteilung mit dem, was in den gewählten Postfächern neu ist: Wichtiges zuerst, Newsletter nur gezählt. Wann die App vorher im Hintergrund lesen darf, entscheidet iOS; klappt es nicht, kommt ein kurzer Hinweis und das Resümee entsteht beim Öffnen. Tagwerk liest nur und markiert nichts als gelesen.")
+        }
+        .environment(\.locale, germanLocale)
+    }
+
+    private func digestBinding(_ id: UUID) -> Binding<Bool> {
+        Binding(
+            get: { draft.digestAccounts.contains(id) },
+            set: { on in
+                if on {
+                    if !draft.digestAccounts.contains(id) { draft.digestAccounts.append(id) }
+                } else {
+                    draft.digestAccounts.removeAll { $0 == id }
+                }
+            }
+        )
+    }
+
+    @ViewBuilder
+    private var mutedSection: some View {
+        if !store.state.mutedSenders.isEmpty {
+            Section {
+                ForEach(store.state.mutedSenders, id: \.self) { address in
+                    Text(address)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .onDelete { offsets in
+                    let addresses = offsets.map { store.state.mutedSenders[$0] }
+                    for a in addresses { store.unmute(a) }
+                }
+            } header: {
+                Text("Stummgeschaltete Absender")
+            } footer: {
+                Text("Aus Mails dieser Absender entstehen keine Terminvorschläge mehr. Zum Aufheben nach links wischen.")
+            }
         }
     }
 
@@ -313,6 +400,7 @@ struct SettingsView: View {
         store.saveNow()
         store.scheduleNotifications()
         Task { await store.syncNow() }
+        Task { await store.digestSettingsChanged() }
     }
 }
 
@@ -326,8 +414,10 @@ struct MailAccountEditor: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Abrufen", isOn: $account.enabled)
+                Toggle("Nach Terminen durchsuchen", isOn: $account.enabled)
                 TextField("Name", text: $account.name)
+            } footer: {
+                Text("Ob das Postfach ins tägliche Resümee kommt, wählst du in den Einstellungen unter Postfach-Resümee.")
             }
             Section {
                 TextField("Server", text: $account.host)

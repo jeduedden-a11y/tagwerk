@@ -76,6 +76,7 @@ extension Store {
     }
 
     func extract(mailbox: String, subject: String, from: String, received: Date, text: String, sourceID: String) async -> Int {
+        if !from.isEmpty, state.mutedSenders.contains(MailAddress.parse(from).address) { return 0 }
         let full = subject + "\n" + text
         let candidates = DateExtractor.candidates(in: full, reference: received)
         guard !candidates.isEmpty else { return 0 }
@@ -105,6 +106,53 @@ extension Store {
     func dismiss(_ s: Suggestion) {
         guard let i = state.suggestions.firstIndex(where: { $0.id == s.id }) else { return }
         withAnimation(.smooth) { state.suggestions[i].status = .dismissed }
+        scheduleSave()
+        offerUndo("Vorschlag verworfen") { [weak self] in self?.reopen([s.id]) }
+    }
+
+    /// Several at once, e.g. every uncertain suggestion.
+    func dismissAll(_ list: [Suggestion]) {
+        let ids = list.map(\.id)
+        let set = Set(ids)
+        guard !set.isEmpty else { return }
+        withAnimation(.smooth) {
+            for i in state.suggestions.indices where set.contains(state.suggestions[i].id) { state.suggestions[i].status = .dismissed }
+        }
+        scheduleSave()
+        offerUndo(set.count == 1 ? "Vorschlag verworfen" : "\(set.count) Vorschläge verworfen") { [weak self] in self?.reopen(ids) }
+    }
+
+    func reopen(_ ids: [String]) {
+        let set = Set(ids)
+        withAnimation(.smooth) {
+            for i in state.suggestions.indices where set.contains(state.suggestions[i].id) && state.suggestions[i].status == .dismissed {
+                state.suggestions[i].status = .open
+            }
+        }
+        scheduleSave()
+    }
+
+    /// No more suggestions from this sender; the open ones from it are dismissed.
+    func muteSender(of s: Suggestion) {
+        let sender = MailAddress.parse(s.from)
+        guard !sender.address.isEmpty else { return }
+        let ids = state.suggestions.filter { $0.status == .open && MailAddress.parse($0.from).address == sender.address }.map(\.id)
+        let set = Set(ids)
+        let wasMuted = state.mutedSenders.contains(sender.address)
+        withAnimation(.smooth) {
+            if !wasMuted { state.mutedSenders.append(sender.address) }
+            for i in state.suggestions.indices where set.contains(state.suggestions[i].id) { state.suggestions[i].status = .dismissed }
+        }
+        scheduleSave()
+        offerUndo("Keine Vorschläge mehr von \(sender.display)") { [weak self] in
+            guard let self else { return }
+            if !wasMuted { self.state.mutedSenders.removeAll { $0 == sender.address } }
+            self.reopen(ids)
+        }
+    }
+
+    func unmute(_ address: String) {
+        state.mutedSenders.removeAll { $0 == address }
         scheduleSave()
     }
 

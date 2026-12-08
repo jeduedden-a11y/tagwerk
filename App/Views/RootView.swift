@@ -18,10 +18,12 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var interrupted: RecordingSnapshot?
     private let openSettingsAtLaunch: Bool
+    private let sheetAtLaunch: String
 
-    init(initialTab: AppTab, openSettings: Bool) {
+    init(initialTab: AppTab, openSettings: Bool, openSheet: String = "") {
         _tab = State(initialValue: initialTab)
         openSettingsAtLaunch = openSettings
+        sheetAtLaunch = openSheet
     }
 
     var body: some View {
@@ -76,6 +78,14 @@ struct RootView: View {
             RunRecorderView()
                 .environment(store)
         }
+        .sheet(isPresented: $store.showDigest) {
+            DigestSheet()
+                .environment(store)
+        }
+        .sheet(isPresented: $store.showSuggestions) {
+            SuggestionsSheet()
+                .environment(store)
+        }
         .onChange(of: store.requestedTab) { _, t in
             guard let t else { return }
             withAnimation(.smooth) { show(t) }
@@ -91,12 +101,19 @@ struct RootView: View {
         }
         .onAppear {
             if tab == .verlauf { show(.verlauf) }
+            attachNotificationRoutes()
         }
         .task {
-            // Screenshot runs only (-TWTab einstellungen): a sheet requested before the first frame can be dropped.
-            guard openSettingsAtLaunch else { return }
+            // Screenshot runs only (-TWTab einstellungen, -TWSheet resuemee): a sheet requested before the first frame can be dropped.
+            guard openSettingsAtLaunch || !sheetAtLaunch.isEmpty else { return }
             try? await Task.sleep(for: .milliseconds(400))
-            showSettings = true
+            if openSettingsAtLaunch {
+                showSettings = true
+            } else if sheetAtLaunch == "resuemee" {
+                store.showDigest = true
+            } else if sheetAtLaunch == "vorschlaege" {
+                store.showSuggestions = true
+            }
         }
         .alert("Lauf unterbrochen", isPresented: Binding(get: { interrupted != nil }, set: { if !$0 { interrupted = nil } }), presenting: interrupted) { snap in
             Button("Weiter aufzeichnen") {
@@ -122,6 +139,27 @@ struct RootView: View {
             if !store.isDemo, store.recorder.phase == .idle, let snap = RecordingSnapshot.load() { interrupted = snap }
             Task { await store.loadFoodDatabase() }
             await store.syncNow()
+            await refreshDigest()
+        }
+    }
+
+    /// A tap on the digest notification, or on its button for the suggestions, opens the matching sheet.
+    private func attachNotificationRoutes() {
+        let target = store
+        NotificationRouter.shared.attach { route in
+            switch route {
+            case .digest: target.showDigest = true
+            case .suggestions: target.showSuggestions = true
+            }
+        }
+    }
+
+    /// Reads the mailboxes when the last digest is old; otherwise only brings the planned notification up to date.
+    private func refreshDigest() async {
+        if store.digestDue {
+            await store.prepareDigest()
+        } else {
+            await store.scheduleDigestNotification()
         }
     }
 
@@ -140,13 +178,20 @@ struct RootView: View {
         case .active:
             store.selectedDay = store.selectedDay > store.today ? store.today : store.selectedDay
             Task { await store.syncNow() }
+            let mailDue: Bool
             if let last = store.state.lastMailCheck, Date().timeIntervalSince(last) < 6 * 3600 {
-                // checked recently
-            } else if !store.configuredMailAccounts.isEmpty {
-                Task { await store.checkMail() }
+                mailDue = false
+            } else {
+                mailDue = !store.configuredMailAccounts.isEmpty
+            }
+            // Suggestions first, so the planned digest can mention how many are waiting.
+            Task {
+                if mailDue { await store.checkMail() }
+                await refreshDigest()
             }
         case .background:
             store.commitAllJournals()
+            store.scheduleDigestRefresh()
             store.saveNow()
             guard !store.state.outbox.isEmpty else { return }
             let box = BackgroundTaskBox()

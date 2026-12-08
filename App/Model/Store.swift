@@ -21,6 +21,13 @@ final class Store {
     var mailInFlight = false
     var mailStatus: String?
     var toast: String?
+    var undo: UndoItem?
+
+    // Postfach-Resümee and the suggestion triage, both presented from the root
+    var digestInFlight = false
+    var digestStatus: String?
+    var showDigest = false
+    var showSuggestions = false
 
     // Fitness: presentation state shared by Heute and Fitness
     var capture: FoodCapture?
@@ -333,4 +340,31 @@ final class Store {
             withAnimation(.snappy) { self.toast = nil }
         }
     }
+
+    /// Feedback with a way back, for actions that remove something from view.
+    func offerUndo(_ message: String, perform: @escaping @MainActor () -> Void) {
+        let item = UndoItem(message: message, perform: perform)
+        withAnimation(.snappy) {
+            toast = nil
+            undo = item
+        }
+        AccessibilityNotification.Announcement("\(message). Widerrufen ist möglich.").post()
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 6_000_000_000)
+            guard let self, self.undo?.id == item.id else { return }
+            withAnimation(.snappy) { self.undo = nil }
+        }
+    }
+
+    func performUndo() {
+        guard let item = undo else { return }
+        withAnimation(.snappy) { undo = nil }
+        item.perform()
+    }
+}
+
+struct UndoItem: Identifiable {
+    let id = UUID()
+    let message: String
+    let perform: @MainActor () -> Void
 }

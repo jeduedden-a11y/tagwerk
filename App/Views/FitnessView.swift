@@ -107,7 +107,7 @@ struct VaultWeightChartCard: View {
     var body: some View {
         let weights = store.state.days.values.compactMap { d in d.weightValue.map { (date: d.date, kg: $0) } }
         VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(title: "Gewichtsverlauf", systemImage: "scalemass.fill")
+            CardHeader("Gewichtsverlauf", systemImage: "scalemass.fill", insight: insight(weights))
             if let m = WeightChartModel(weights: weights) {
                 let maxOff = m.maxOffset(mode)
                 let current = min(offset ?? maxOff, maxOff)
@@ -150,6 +150,20 @@ struct VaultWeightChartCard: View {
             }
         }
         .card()
+    }
+
+    /// "Zuletzt 71,6 kg, −0,4 kg seit 8. Nov.": the newest entry against the one about a month before.
+    private func insight(_ weights: [(date: String, kg: Double)]) -> String? {
+        let sorted = weights.sorted { $0.date < $1.date }
+        guard let last = sorted.last else { return nil }
+        let monthBefore = DayKey.adding(-30, to: last.date)
+        guard let base = sorted.last(where: { $0.date <= monthBefore }) ?? sorted.first, base.date != last.date else {
+            return "Zuletzt \(WeightChart.kg(last.kg)) kg."
+        }
+        let delta = last.kg - base.kg
+        let since = DayKey.shortGerman(base.date)
+        if abs(delta) < 0.05 { return "Zuletzt \(WeightChart.kg(last.kg)) kg, unverändert seit \(since)." }
+        return "Zuletzt \(WeightChart.kg(last.kg)) kg, \(delta > 0 ? "+" : "−")\(WeightChart.kg(abs(delta))) kg seit \(since)."
     }
 }
 
@@ -307,7 +321,7 @@ struct TargetWeightCard: View {
             let diff = target - w
             let weeks = p.weeklyRate > 0 ? abs(diff) / p.weeklyRate : nil
             VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(title: "Zielgewicht", systemImage: "flag.checkered")
+                CardHeader("Zielgewicht", systemImage: "flag.checkered")
                 HStack(alignment: .firstTextBaseline) {
                     Text("\(Format.decimal(String(format: "%.1f", target))) kg")
                         .font(.system(.title, design: .rounded).weight(.bold))

@@ -25,20 +25,12 @@ struct AppointmentsView: View {
                 if !suggestions.isEmpty {
                     Section {
                         ForEach(suggestions) { s in
-                            SuggestionRow(suggestion: s, edit: { editing = s })
-                                .swipeActions(edge: .trailing) {
-                                    Button {
-                                        store.dismiss(s)
-                                    } label: {
-                                        Label("Ignorieren", systemImage: "eye.slash")
-                                    }
-                                    .tint(.gray)
-                                }
+                            SuggestionTriageRow(suggestion: s, edit: { editing = s })
                         }
                     } header: {
                         Text("Neu aus deinen Mails")
                     } footer: {
-                        Text("Übernommene Termine landen als Notiz in 01 Leben/Termine und, wenn eingestellt, in deinem Kalender.")
+                        Text("Nach rechts wischen übernimmt, nach links verwirft. Übernommene Termine landen als Notiz in 01 Leben/Termine und, wenn eingestellt, in deinem Kalender.")
                     }
                 }
                 if !upcoming.isEmpty {
@@ -100,6 +92,9 @@ struct AppointmentsView: View {
             .sheet(item: $editing) { s in
                 SuggestionEditor(original: s)
             }
+            .overlay(alignment: .bottom) {
+                ToastView(edge: .bottom)
+            }
         }
     }
 }
@@ -120,76 +115,6 @@ struct DateBadge: View {
         .frame(width: 48, height: 52)
         .background(.thinMaterial, in: .rect(cornerRadius: 12, style: .continuous))
         .accessibilityHidden(true)
-    }
-}
-
-struct SuggestionRow: View {
-    @Environment(Store.self) private var store
-    var suggestion: Suggestion
-    var edit: () -> Void
-    @State private var accepting = false
-
-    var body: some View {
-        let s = suggestion
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                DateBadge(date: s.date)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title).font(.headline)
-                    Text(Format.when(date: s.date, start: s.startTime, end: s.endTime, allDay: s.allDay))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    if let loc = s.location {
-                        Label(loc, systemImage: "mappin.and.ellipse")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                if s.confidence < 0.6 {
-                    Text("unsicher")
-                        .font(.caption2.weight(.semibold))
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.18), in: .capsule)
-                }
-            }
-            if !s.context.isEmpty {
-                Text("„\(s.context)“")
-                    .font(.footnote)
-                    .italic()
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-            }
-            Label([s.mailbox, s.from, s.subject].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "envelope")
-                .font(.caption)
-                .foregroundStyle(.tertiary)
-                .lineLimit(1)
-            HStack(spacing: 12) {
-                Button {
-                    accepting = true
-                    Task {
-                        await store.accept(s)
-                        accepting = false
-                    }
-                } label: {
-                    if accepting {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Übernehmen", systemImage: "checkmark")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .tint(.accentColor)
-                .disabled(accepting)
-                Button("Bearbeiten", action: edit)
-                    .buttonStyle(.borderless)
-                Spacer()
-            }
-            .font(.subheadline.weight(.medium))
-        }
-        .padding(.vertical, 6)
-        .accessibilityElement(children: .contain)
     }
 }
 

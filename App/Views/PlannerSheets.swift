@@ -466,7 +466,7 @@ struct UpcomingExamsCard: View {
         let exams = store.upcomingExams(days: 21)
         if !exams.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(title: "Nächste Klausuren", systemImage: "pencil.and.list.clipboard")
+                CardHeader("Nächste Klausuren", systemImage: "pencil.and.list.clipboard")
                 ForEach(exams.prefix(3)) { e in
                     Button {
                         store.plannerDay = e.date

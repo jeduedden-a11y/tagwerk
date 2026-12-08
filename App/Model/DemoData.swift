@@ -56,7 +56,16 @@ enum DemoData {
             Suggestion(id: "demo-2", mailbox: "Gmail", subject: "Kursprogramm: Termine im Wintersemester", from: "Volkshochschule", receivedAt: now.addingTimeInterval(-86_400),
                        title: "Frist: Prüfungsanmeldung", date: DayKey.adding(19, to: today), startTime: nil, endTime: nil, allDay: true,
                        location: nil, confidence: 0.81, context: "Die Anmeldung zu den Prüfungen ist bis zum genannten Datum im Portal möglich."),
+            Suggestion(id: "demo-3", mailbox: "Gmail", subject: "Veranstaltungen im Dezember", from: "Kulturverein <info@kulturverein.example>",
+                       receivedAt: now.addingTimeInterval(-3600 * 20), title: "Lesung in der Stadtbibliothek", date: DayKey.adding(5, to: today),
+                       startTime: "19:00", endTime: nil, allDay: false, location: "Stadtbibliothek", confidence: 0.45,
+                       context: "Am Freitag um 19 Uhr findet in der Stadtbibliothek eine Lesung statt, der Eintritt ist frei."),
+            Suggestion(id: "demo-4", mailbox: "Schule", subject: "Wochenrückblick", from: "Schulleitung", receivedAt: now.addingTimeInterval(-3600 * 30),
+                       title: "Elternabend", date: DayKey.adding(9, to: today), startTime: nil, endTime: nil, allDay: true,
+                       location: nil, confidence: 0.38, context: "Der Termin für den nächsten Elternabend folgt, voraussichtlich in der zweiten Woche."),
         ]
+        s.digests = [demoDigest(now: now)]
+        s.settings.digestEnabled = true
         s.appointments = [
             Appointment(id: "demo-a1", title: "Teamfrühstück", date: DayKey.adding(6, to: today), startTime: "16:00", endTime: "19:00", allDay: false,
                         location: "Kantine", mailbox: "Schule", path: "01 Leben/Termine/Teamfrühstück.md"),
@@ -109,6 +118,36 @@ enum DemoData {
         s.lastIngestAt = ISO8601DateFormatter().string(from: now.addingTimeInterval(-600))
         s.lastMailCheck = now.addingTimeInterval(-1800)
         return s
+    }
+
+    /// This morning's Postfach-Resümee with invented senders: two important mails, three that can wait, three newsletters.
+    static func demoDigest(now: Date) -> MailDigest {
+        let morning = Calendar.current.date(bySettingHour: 6, minute: 58, second: 0, of: now) ?? now
+        let created = min(morning, now.addingTimeInterval(-300))
+        func item(_ id: String, _ mailbox: String, _ sender: String, _ address: String, _ subject: String, _ summary: String,
+                  _ priority: DigestPriority, hoursBefore: Double, task: Bool = false, appointment: Bool = false) -> DigestItem {
+            DigestItem(id: "demo-mail-\(id)", mailbox: mailbox, sender: sender, senderAddress: address, subject: subject, summary: summary,
+                       priority: priority, received: created.addingTimeInterval(-hoursBefore * 3600), messageID: nil, task: task, appointment: appointment)
+        }
+        let items = [
+            item("1", "Schule", "Teamleitung", "teamleitung@schule.example", "Einladung zur Teamsitzung",
+                 "Bestätigt die nächste Teamsitzung in Raum 204 und bittet, die Folien vorher hochzuladen.", .wichtig,
+                 hoursBefore: 9, task: true, appointment: true),
+            item("2", "Gmail", "Volkshochschule", "kurse@vhs.example", "Kursprogramm: Termine im Wintersemester",
+                 "Erinnert an die Prüfungsanmeldung im Portal; ohne Anmeldung keine Zulassung.", .wichtig, hoursBefore: 20, appointment: true),
+            item("3", "Gmail", "Kim", "kim@example.org", "Fotos vom Wochenende",
+                 "Schickt die Fotos vom Ausflug und fragt, ob du nächsten Monat wieder mitkommst.", .spaeter, hoursBefore: 14),
+            item("4", "Schule", "Bibliothek", "bibliothek@schule.example", "Leihfrist",
+                 "Zwei Bücher sind bis Freitag ausgeliehen; verlängern geht online.", .spaeter, hoursBefore: 18, task: true),
+            item("5", "Gmail", "Paketdienst", "noreply@paket.example", "Ihre Sendung kommt heute",
+                 "Die Lieferung kommt heute zwischen 10 und 13 Uhr.", .spaeter, hoursBefore: 3),
+            item("6", "Gmail", "Sportshop", "news@sportshop.example", "Winterschlussverkauf", "Winterschlussverkauf", .werbung, hoursBefore: 11),
+            item("7", "Gmail", "Streamingdienst", "newsletter@stream.example", "Neu in diesem Monat", "Neu in diesem Monat", .werbung, hoursBefore: 22),
+            item("8", "Gmail", "Reiseportal", "angebote@reise.example", "Angebote für den Winter", "Angebote für den Winter", .werbung, hoursBefore: 6),
+        ]
+        return MailDigest(id: "demo-digest", createdAt: created, since: created.addingTimeInterval(-86_400), mailboxes: ["Schule", "Gmail"],
+                          headline: "Die Teamsitzung ist bestätigt, und die Volkshochschule erinnert an die Prüfungsanmeldung.",
+                          items: items, provider: "Apple Intelligence")
     }
 }
 

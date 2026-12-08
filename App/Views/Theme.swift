@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import TagwerkCore
 
 let germanLocale = Locale(identifier: "de_DE")
@@ -23,6 +24,18 @@ extension Color {
     }
 
     static func habitScore(_ score: Double) -> Color { Color(rgb: RatingScale.color(forScore: score)) }
+
+    /// The score colour for text and thin strokes: lighter on dark backgrounds, darker on light ones, so it stays readable.
+    static func habitScoreText(_ score: Double) -> Color {
+        let c = RatingScale.color(forScore: score)
+        return Color(uiColor: UIColor { traits in
+            let dark = traits.userInterfaceStyle == .dark
+            func channel(_ v: Double) -> CGFloat {
+                CGFloat(dark ? (v + (255 - v) * 0.28) / 255 : v * 0.72 / 255)
+            }
+            return UIColor(red: channel(c.r), green: channel(c.g), blue: channel(c.b), alpha: 1)
+        })
+    }
 }
 
 enum Format {
@@ -40,6 +53,21 @@ enum Format {
         guard let date else { return "noch nie" }
         if abs(date.timeIntervalSinceNow) < 60 { return "gerade eben" }
         return date.formatted(.relative(presentation: .named).locale(germanLocale))
+    }
+
+    /// "07:05"
+    static func clock(_ date: Date) -> String {
+        date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(germanLocale))
+    }
+
+    /// "07:05" today, "gestern 21:40", "Sa 18:02" before that.
+    static func moment(_ date: Date, relativeTo now: Date = Date()) -> String {
+        let cal = Calendar.current
+        if cal.isDate(date, inSameDayAs: now) { return clock(date) }
+        if let yesterday = cal.date(byAdding: .day, value: -1, to: now), cal.isDate(date, inSameDayAs: yesterday) {
+            return "gestern \(clock(date))"
+        }
+        return date.formatted(.dateTime.weekday(.abbreviated).locale(germanLocale)) + " " + clock(date)
     }
 
     static func iso(_ s: String?) -> Date? {
@@ -152,19 +180,94 @@ struct SectionLabel: View {
     }
 }
 
-struct ToastView: View {
-    @Environment(Store.self) private var store
+/// The card heading of the Bilanz, used across the app: symbol and title, a detail on the right,
+/// and below it one plain sentence that says what the card shows.
+struct CardHeader<Trailing: View>: View {
+    var title: String
+    var systemImage: String
+    var insight: String?
+    var trailing: Trailing
+
+    init(_ title: String, systemImage: String, insight: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title
+        self.systemImage = systemImage
+        self.insight = insight
+        self.trailing = trailing()
+    }
 
     var body: some View {
-        if let message = store.toast {
-            Text(message)
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .glassEffect(.regular, in: .capsule)
-                .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .accessibilityAddTraits(.isStaticText)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                SectionLabel(title: title, systemImage: systemImage)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                trailing
+            }
+            if let insight, !insight.isEmpty {
+                Text(insight)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .contentTransition(.opacity)
+            }
         }
+    }
+}
+
+extension CardHeader where Trailing == EmptyView {
+    init(_ title: String, systemImage: String, insight: String? = nil) {
+        self.init(title, systemImage: systemImage, insight: insight) { EmptyView() }
+    }
+}
+
+/// A score of the Habits Overview as a small tinted capsule: "+1,5".
+struct ScoreChip: View {
+    var score: Double
+
+    var body: some View {
+        Text(Balance.format(score))
+            .font(.subheadline.weight(.semibold))
+            .monospacedDigit()
+            .foregroundStyle(Color.habitScoreText(score))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Color.habitScore(score).opacity(0.2), in: .capsule)
+            .contentTransition(.numericText(value: score))
+    }
+}
+
+/// Short feedback at the edge of the screen; with "Widerrufen" when the action can be taken back.
+struct ToastView: View {
+    @Environment(Store.self) private var store
+    var edge: Edge = .top
+
+    var body: some View {
+        Group {
+            if let undo = store.undo {
+                HStack(spacing: 14) {
+                    Text(undo.message)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                    Button("Widerrufen") { store.performUndo() }
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                }
+                .padding(.leading, 18)
+                .padding(.trailing, 14)
+                .padding(.vertical, 11)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .id(undo.id)
+            } else if let message = store.toast {
+                Text(message)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .accessibilityAddTraits(.isStaticText)
+            }
+        }
+        .padding(edge == .top ? .top : .bottom, 8)
+        .padding(.horizontal, 16)
+        .transition(.move(edge: edge).combined(with: .opacity))
     }
 }

@@ -13,7 +13,8 @@ struct HistoryView: View {
     }
 }
 
-/// The page itself; in compact width it is pushed onto Heute.
+/// The page itself; in compact width it is pushed onto Heute. First the Bilanz of the habits,
+/// then the days themselves: rating and weight over a chosen span.
 struct HistoryContent: View {
     @Environment(Store.self) private var store
     @Binding var showSettings: Bool
@@ -22,14 +23,21 @@ struct HistoryContent: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                Picker("Zeitraum", selection: $window.animation(.smooth)) {
-                    Text("7 Tage").tag(7)
-                    Text("30 Tage").tag(30)
-                    Text("90 Tage").tag(90)
+                BalanceSection()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Tage im Verlauf")
+                        .font(.title3.weight(.bold))
+                        .accessibilityAddTraits(.isHeader)
+                    Picker("Zeitraum", selection: $window.animation(.smooth)) {
+                        Text("7 Tage").tag(7)
+                        Text("30 Tage").tag(30)
+                        Text("90 Tage").tag(90)
+                    }
+                    .pickerStyle(.segmented)
                 }
-                .pickerStyle(.segmented)
+                .padding(.top, 10)
+                .padding(.horizontal, 4)
                 RatingChartCard(window: window)
-                HabitStatsCard(window: window)
                 WeightChartCard(window: window)
             }
             .padding(.horizontal, 16)
@@ -70,23 +78,20 @@ struct RatingChartCard: View {
                 return RatingPoint(key: d.date, date: date, rating: r)
             }
         let avg = points.isEmpty ? nil : points.map(\.rating).reduce(0, +) / Double(points.count)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                SectionLabel(title: "Bewertung", systemImage: "chart.bar.fill")
-                Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader("Bewertung", systemImage: "chart.bar.fill", insight: insight(points, average: avg)) {
                 if let avg {
-                    Text("Schnitt \(Format.rating(avg))")
+                    Text(Format.rating(avg))
                         .font(.subheadline.weight(.semibold))
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.rating(avg).opacity(0.22), in: .capsule)
+                        .contentTransition(.numericText(value: avg))
+                        .accessibilityLabel("Schnitt \(Format.rating(avg))")
                 }
             }
-            if points.isEmpty {
-                Text("Noch keine Bewertungen in diesem Zeitraum.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 120)
-            } else {
+            if !points.isEmpty {
                 Chart {
                     ForEach(points) { p in
                         BarMark(x: .value("Tag", p.date, unit: .day), y: .value("Bewertung", p.rating))
@@ -124,61 +129,27 @@ struct RatingChartCard: View {
         }
         .card()
     }
-}
 
-struct HabitStatsCard: View {
-    @Environment(Store.self) private var store
-    var window: Int
-
-    var body: some View {
-        let first = DayKey.adding(-(window - 1), to: store.today)
-        VStack(alignment: .leading, spacing: 14) {
-            SectionLabel(title: "Gewohnheiten", systemImage: "circle.grid.2x2.fill")
-            ForEach(store.habits) { h in
-                let done = store.doneDates(h.key).filter { $0 >= first && $0 <= store.today }.count
-                let expected = h.perWeek * Double(window) / 7
-                let ratio = expected > 0 ? Double(done) / expected : 0
-                let score = (ratio - 1) * 5
-                let streak = store.streak(h, upTo: store.today)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Image(systemName: h.symbol)
-                            .foregroundStyle(Color(hex: h.color))
-                            .frame(width: 22)
-                        Text(h.label).font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text("\(done) von \(Int(expected.rounded()))")
-                            .font(.subheadline)
-                            .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                    }
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.secondary.opacity(0.15))
-                            Capsule()
-                                .fill(Color.habitScore(score))
-                                .frame(width: max(6, geo.size.width * min(ratio, 1.6) / 1.6))
-                            Rectangle()
-                                .fill(Color.primary.opacity(0.35))
-                                .frame(width: 1.5)
-                                .offset(x: geo.size.width / 1.6)
-                        }
-                    }
-                    .frame(height: 8)
-                    .accessibilityHidden(true)
-                    Text("Serie \(streak.current) · längste \(streak.longest)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(h.label)
-                .accessibilityValue("\(done) von \(Int(expected.rounded())) im Zeitraum, Serie \(streak.current)")
-            }
-            Text("Strich = Soll pro Woche wie im Habits-Dashboard; Farbe nach dessen Wertung.")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+    /// "23 bewertete Tage, im Schnitt 7,4; die letzte Woche liegt mit 7,9 darüber."
+    private func insight(_ points: [RatingPoint], average: Double?) -> String {
+        guard let average else { return "Noch keine Bewertungen in diesem Zeitraum." }
+        let days = points.count == 1 ? "1 bewerteter Tag" : "\(points.count) bewertete Tage"
+        let base = "\(days), im Schnitt \(Format.rating(average))"
+        guard window > 7 else { return base + "." }
+        let weekStart = DayKey.adding(-6, to: store.today)
+        let recent = points.filter { $0.key >= weekStart }.map(\.rating)
+        guard !recent.isEmpty else { return base + "." }
+        let r = recent.reduce(0, +) / Double(recent.count)
+        let diff = r - average
+        let position: String
+        if abs(diff) < 0.25 {
+            position = "liegt mit \(Format.rating(r)) im Schnitt"
+        } else if diff > 0 {
+            position = "liegt mit \(Format.rating(r)) darüber"
+        } else {
+            position = "liegt mit \(Format.rating(r)) darunter"
         }
-        .card()
+        return base + "; die letzte Woche \(position)."
     }
 }
 
@@ -204,8 +175,8 @@ struct WeightChartCard: View {
         if points.count >= 2 {
             let lo = (points.map(\.kg).min() ?? 70) - 1
             let hi = (points.map(\.kg).max() ?? 80) + 1
-            VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(title: "Gewicht", systemImage: "scalemass.fill")
+            VStack(alignment: .leading, spacing: 12) {
+                CardHeader("Gewicht", systemImage: "scalemass.fill", insight: insight(points))
                 Chart(points) { p in
                     LineMark(x: .value("Tag", p.date, unit: .day), y: .value("kg", p.kg))
                         .interpolationMethod(.monotone)
@@ -224,4 +195,16 @@ struct WeightChartCard: View {
             .card()
         }
     }
+
+    /// "−0,8 kg seit Mo, 9. November, jetzt 77,6 kg."
+    private func insight(_ points: [WeightPoint]) -> String {
+        guard let a = points.first, let b = points.last else { return "" }
+        let since = Format.dayTitle(DayKey.key(for: a.date))
+        let now = Self.kg(b.kg)
+        let delta = b.kg - a.kg
+        if abs(delta) < 0.05 { return "Unverändert bei \(now) kg seit \(since)." }
+        return "\(delta > 0 ? "+" : "−")\(Self.kg(abs(delta))) kg seit \(since), jetzt \(now) kg."
+    }
+
+    private static func kg(_ v: Double) -> String { Format.decimal(String(format: "%.1f", v)) }
 }

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tagwerk-Logo: Animation</title>
+<style>
+  :root { color-scheme: light dark; font-family: -apple-system, system-ui, "Segoe UI", sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: Canvas; color: CanvasText; }
+  main { display: grid; gap: 22px; justify-items: center; padding: 32px 20px; }
+  .tile { width: 240px; height: 240px; border-radius: 22.37%; overflow: hidden; box-shadow: 0 12px 32px rgba(0,0,0,.28); }
+  .tile svg { display: block; width: 100%; height: 100%; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  button { font: inherit; font-size: 15px; padding: 8px 16px; border-radius: 999px; cursor: pointer;
+           border: 1px solid color-mix(in srgb, CanvasText 22%, transparent); background: transparent; color: inherit; }
+  button[aria-pressed="true"] { background: #F0B45C; border-color: #F0B45C; color: #20160c; }
+  p { margin: 0; max-width: 30em; text-align: center; font-size: 14px; line-height: 1.45; opacity: .72; }
+</style>
+</head>
+<body>
+<main>
+  <div class="tile">
+    <svg viewBox="0 0 1024 1024" role="img" aria-label="Tagwerk-Logo">
+      <defs>
+        <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#2A1F14"/><stop offset="1" stop-color="#0E0A06"/>
+        </linearGradient>
+      </defs>
+      <rect width="1024" height="1024" fill="url(#bg)"/>
+      <circle id="disc" cx="512" cy="548" r="0" fill="#F0B45C" fill-opacity="0.08"/>
+      <g id="petals"></g>
+      <circle id="hub" cx="512" cy="704" r="96" fill="#FBD38D"/>
+      <rect id="ground" x="0" y="704" width="1024" height="320" fill="#0A0704"/>
+      <rect id="line" x="232" y="691" width="560" height="26" rx="13" fill="#FBD38D" fill-opacity="0.9"/>
+    </svg>
+  </div>
+  <div class="row">
+    <button id="rose" aria-pressed="true">Bilanz-Rose</button>
+    <button id="bogen" aria-pressed="false">Tagesbogen</button>
+    <button id="again">Noch einmal</button>
+  </div>
+  <p>So bewegt sich das Logo in der App, in den Einstellungen und beim Einrichten: Die Sonne geht über dem Horizont auf
+     und öffnet sich zur Bilanz-Rose, oder sie bleibt als Tagesbogen stehen. Mit „Bewegung reduzieren“ steht es still.</p>
+</main>
+<script>
+const G = {"sunrise": 0.35, "opacities": [0.72, 0.95, 0.62, 0.8, 0.5], "sun": [296, 340, 378, 340, 296], "rose": [306, 380, 322, 290, 346]};
+const clamp = x => Math.min(1, Math.max(0, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOut = t => 1 - Math.pow(1 - t, 3);
+const easeInOut = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const rise = p => easeOut(clamp(p / G.sunrise));
+const unfold = p => easeInOut(clamp((p - G.sunrise) / (1 - G.sunrise)));
+const centerY = p => p < G.sunrise ? lerp(1180, 704, rise(p)) : lerp(704, 548, unfold(p));
+const ns = "http://www.w3.org/2000/svg";
+const petals = [];
+for (let k = 0; k < 5; k++) {
+  const el = document.createElementNS(ns, "path");
+  el.setAttribute("fill", "#F0B45C");
+  el.setAttribute("fill-opacity", G.opacities[k]);
+  document.getElementById("petals").appendChild(el);
+  petals.push(el);
+}
+function petalPath(k, p) {
+  const u = unfold(p), oy = centerY(p), ox = 512;
+  const mid = -162 + (36 + 36 * u) * k, half = lerp(14.5, 31, u);
+  const a0 = (mid - half) * Math.PI / 180, a1 = (mid + half) * Math.PI / 180;
+  const r = lerp(G.sun[k], G.rose[k], u), c = lerp(18, 20, u), reach = r - c, d = Math.asin(c / reach);
+  const pt = (a, rr) => `${(ox + rr * Math.cos(a)).toFixed(2)} ${(oy + rr * Math.sin(a)).toFixed(2)}`;
+  const side = reach * Math.cos(d);
+  return `M ${ox} ${oy.toFixed(2)} L ${pt(a0, side)} A ${c} ${c} 0 0 1 ${pt(a0 + d, r)} ` +
+         `A ${r} ${r} 0 0 1 ${pt(a1 - d, r)} A ${c} ${c} 0 0 1 ${pt(a1, side)} Z`;
+}
+function draw(p) {
+  const oy = centerY(p), u = unfold(p), h = lerp(704, 1110, u);
+  petals.forEach((el, k) => el.setAttribute("d", petalPath(k, p)));
+  for (const id of ["hub", "disc"]) document.getElementById(id).setAttribute("cy", oy);
+  document.getElementById("hub").setAttribute("r", lerp(96, 94, u));
+  document.getElementById("disc").setAttribute("r", 300 * u);
+  document.getElementById("ground").setAttribute("y", h);
+  document.getElementById("ground").setAttribute("height", Math.max(0, 1024 - h));
+  document.getElementById("line").setAttribute("y", h - 13);
+}
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let current = 0, target = 1, frame = 0;
+function animate(from, to, ms, ease) {
+  cancelAnimationFrame(frame);
+  const start = performance.now();
+  const step = now => {
+    const t = Math.min(1, (now - start) / ms);
+    current = from + (to - from) * ease(t);
+    draw(current);
+    if (t < 1) frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+}
+function play() {
+  if (reduce) { current = target; draw(current); return; }
+  animate(0, target, 800 + 1800 * target, t => t);
+}
+function choose(to) {
+  target = to;
+  document.getElementById("rose").setAttribute("aria-pressed", String(to === 1));
+  document.getElementById("bogen").setAttribute("aria-pressed", String(to !== 1));
+  if (reduce) { current = to; draw(current); return; }
+  animate(current, to, 1200, easeInOut);
+}
+document.getElementById("rose").onclick = () => choose(1);
+document.getElementById("bogen").onclick = () => choose(G.sunrise);
+document.getElementById("again").onclick = play;
+draw(0);
+setTimeout(play, 300);
+</script>
+</body>
+</html>

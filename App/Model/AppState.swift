@@ -324,6 +324,12 @@ struct AppSettings: Codable, Hashable {
     var deviceSalt = TagwerkCrypto.randomBytes(16).base64EncodedString()
     var dismissedReminderPrompt = false
     var untis = UntisConfig()
+    /// Postfach-Resümee: once a day at `digestMinutes` for the accounts in `digestAccounts`.
+    var digestEnabled = false
+    var digestMinutes = 7 * 60
+    var digestAccounts: [UUID] = []
+    /// Claude may summarize when Apple Intelligence is missing; sender, subject and the start of each mail then leave the phone.
+    var digestUseClaude = false
 
     init() {}
 
@@ -346,6 +352,10 @@ struct AppSettings: Codable, Hashable {
         deviceSalt = c.value(.deviceSalt, d.deviceSalt)
         dismissedReminderPrompt = c.value(.dismissedReminderPrompt, false)
         untis = c.value(.untis, d.untis)
+        digestEnabled = c.value(.digestEnabled, d.digestEnabled)
+        digestMinutes = c.value(.digestMinutes, d.digestMinutes)
+        digestAccounts = c.value(.digestAccounts, d.digestAccounts)
+        digestUseClaude = c.value(.digestUseClaude, d.digestUseClaude)
     }
 }
 
@@ -383,6 +393,15 @@ struct AppState: Codable {
     var schoolOverrides: [String: SchoolOverride] = [:]
     var overridePending: [String: PendingMark] = [:]
     var deletedAppointments: [String: PendingMark] = [:]
+    /// Postfach-Resümee, newest first, at most a week.
+    var digests: [MailDigest] = []
+    /// The planned digest notification, and the last one that went out (generic = nothing was ready in time).
+    var digestScheduledFor: Date?
+    var digestScheduledGeneric = false
+    var digestDeliveredAt: Date?
+    var digestDeliveredGeneric = false
+    /// Lowercased addresses whose mails no longer become appointment suggestions.
+    var mutedSenders: [String] = []
 
     init() {}
 
@@ -417,5 +436,11 @@ struct AppState: Codable {
         schoolOverrides = c.value(.schoolOverrides, [:])
         overridePending = c.value(.overridePending, [:])
         deletedAppointments = c.value(.deletedAppointments, [:])
+        digests = c.value(.digests, [])
+        digestScheduledFor = c.optional(.digestScheduledFor)
+        digestScheduledGeneric = c.value(.digestScheduledGeneric, false)
+        digestDeliveredAt = c.optional(.digestDeliveredAt)
+        digestDeliveredGeneric = c.value(.digestDeliveredGeneric, false)
+        mutedSenders = c.value(.mutedSenders, [])
     }
 }

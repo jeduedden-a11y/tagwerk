@@ -107,6 +107,8 @@ struct PlannerView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 PlannerHeader(isWeek: isWeek)
+                SuggestionsBanner()
+                    .animation(.smooth, value: store.openSuggestions.count)
                 if isWeek {
                     PlannerWeekView(onSelect: { selected = $0 }, onPickDay: { day in
                         store.plannerDay = day

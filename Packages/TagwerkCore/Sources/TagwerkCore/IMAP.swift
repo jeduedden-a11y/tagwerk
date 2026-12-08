@@ -305,13 +305,14 @@ public enum IMAPClient {
         _ = try await fetchRecent(account: account, password: password, since: Date(), excludingUIDs: [], knownUIDValidity: nil, limit: 0)
     }
 
-    /// Fetches up to `limit` newest messages received since `since` that are not in `excludingUIDs`.
-    /// Read-only (EXAMINE, BODY.PEEK): nothing is marked as read.
+    /// Fetches up to `limit` newest messages received since `since` that are not in `excludingUIDs`, each cut after `maxBytes`.
+    /// Read-only (EXAMINE, BODY.PEEK): nothing is marked as read. `timeout` bounds the whole session, which matters in the background.
     public static func fetchRecent(account: IMAPAccount, password: String, since: Date, excludingUIDs: Set<UInt32>,
-                                   knownUIDValidity: UInt32?, limit: Int = 40) async throws -> IMAPFetchResult {
+                                   knownUIDValidity: UInt32?, limit: Int = 40, maxBytes: Int = 65_536,
+                                   timeout: Double = 90) async throws -> IMAPFetchResult {
         let c = IMAPConnection(host: account.host, port: account.port)
         defer { c.close() }
-        c.armTimeout(seconds: 90)
+        c.armTimeout(seconds: timeout)
         try await c.open()
         let greeting = try await c.readResponse()
         let g = greeting.text.uppercased()
@@ -329,7 +330,7 @@ public enum IMAPClient {
             let uids = Array(searchUIDs(search).filter { !exclude.contains($0) }.sorted().suffix(limit))
             if !uids.isEmpty {
                 let set = uids.map(String.init).joined(separator: ",")
-                let fetch = try await c.command("UID FETCH \(set) (UID INTERNALDATE BODY.PEEK[]<0.65536>)")
+                let fetch = try await c.command("UID FETCH \(set) (UID INTERNALDATE BODY.PEEK[]<0.\(max(4096, maxBytes))>)")
                 for r in fetch where r.text.uppercased().contains("FETCH") {
                     guard let uidString = firstMatch("UID (\\d+)", in: r.text), let uid = UInt32(uidString), let body = r.literals.last else { continue }
                     let date = firstMatch("INTERNALDATE \"([^\"]+)\"", in: r.text).flatMap(parseInternalDate)

@@ -1,34 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
-    <radialGradient id="bg" cx="50%" cy="30%" r="80%">
-      <stop offset="0" stop-color="#303A70"/>
-      <stop offset="0.5" stop-color="#161B3A"/>
-      <stop offset="1" stop-color="#070914"/>
-    </radialGradient>
-    <linearGradient id="hl" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.22"/>
-      <stop offset="0.5" stop-color="#FFFFFF" stop-opacity="0"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A1F14"/>
+      <stop offset="1" stop-color="#0E0A06"/>
     </linearGradient>
-    <radialGradient id="core" cx="50%" cy="40%" r="60%">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#DDE3F5"/>
-    </radialGradient>
-    <radialGradient id="g0" cx="512" cy="512" r="338" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#2CC742" stop-opacity="0.72"/>
-      <stop offset="1" stop-color="#2CC742"/></radialGradient><radialGradient id="g1" cx="512" cy="512" r="282" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#378ADD" stop-opacity="0.72"/>
-      <stop offset="1" stop-color="#378ADD"/></radialGradient><radialGradient id="g2" cx="512" cy="512" r="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#D85A30" stop-opacity="0.72"/>
-      <stop offset="1" stop-color="#D85A30"/></radialGradient><radialGradient id="g3" cx="512" cy="512" r="312" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#7F77DD" stop-opacity="0.72"/>
-      <stop offset="1" stop-color="#7F77DD"/></radialGradient><radialGradient id="g4" cx="512" cy="512" r="270" gradientUnits="userSpaceOnUse">
-      <stop offset="0.35" stop-color="#EF9F27" stop-opacity="0.72"/>
-      <stop offset="1" stop-color="#EF9F27"/></radialGradient>
   </defs>
   <rect width="1024" height="1024" fill="url(#bg)"/>
-  <circle cx="512" cy="512" r="300" fill="none" stroke="#FFFFFF" stroke-opacity="0.13" stroke-width="3" stroke-dasharray="1 13" stroke-linecap="round"/>
-  <g><path d="M 345.8 240.9 A 318 318 0 0 1 678.2 240.9 L 578.9 402.9 A 128 128 0 0 0 445.1 402.9 Z" fill="url(#g0)" stroke="url(#g0)" stroke-width="30" stroke-linejoin="round"/><path d="M 682.2 312.8 A 262 262 0 0 1 766.8 573.2 L 636.5 541.9 A 128 128 0 0 0 595.1 414.7 Z" fill="url(#g1)" stroke="url(#g1)" stroke-width="30" stroke-linejoin="round"/><path d="M 730.0 602.3 A 236 236 0 0 1 530.5 747.3 L 522.0 639.6 A 128 128 0 0 0 630.3 561.0 Z" fill="url(#g2)" stroke="url(#g2)" stroke-width="30" stroke-linejoin="round"/><path d="M 489.1 803.1 A 292 292 0 0 1 242.2 623.7 L 393.7 561.0 A 128 128 0 0 0 502.0 639.6 Z" fill="url(#g3)" stroke="url(#g3)" stroke-width="30" stroke-linejoin="round"/><path d="M 268.9 570.4 A 250 250 0 0 1 349.6 321.9 L 428.9 414.7 A 128 128 0 0 0 387.5 541.9 Z" fill="url(#g4)" stroke="url(#g4)" stroke-width="30" stroke-linejoin="round"/></g>
-  <g opacity="0.55"></g>
-  <circle cx="512" cy="512" r="58" fill="url(#core)"/>
-  <rect width="1024" height="1024" fill="url(#hl)"/>
+  <circle cx="512.00" cy="548.00" r="300.00" fill="#F0B45C" fill-opacity="0.08"/>
+  <path d="M 512.00 548.00 L 234.01 612.18 A 20.00 20.00 0 0 1 209.76 595.82 A 306.00 306.00 0 0 1 295.59 331.66 A 20.00 20.00 0 0 1 324.83 332.68 Z" fill="#F0B45C" fill-opacity="0.72"/>
+  <path d="M 512.00 548.00 L 326.87 239.90 A 20.00 20.00 0 0 1 334.68 211.91 A 380.00 380.00 0 0 1 689.32 211.91 A 20.00 20.00 0 0 1 697.13 239.90 Z" fill="#F0B45C" fill-opacity="0.95"/>
+  <path d="M 512.00 548.00 L 709.69 320.58 A 20.00 20.00 0 0 1 738.88 319.51 A 322.00 322.00 0 0 1 829.86 599.50 A 20.00 20.00 0 0 1 805.61 615.79 Z" fill="#F0B45C" fill-opacity="0.62"/>
+  <path d="M 512.00 548.00 L 759.85 653.21 A 20.00 20.00 0 0 1 769.82 680.77 A 290.00 290.00 0 0 1 558.61 834.23 A 20.00 20.00 0 0 1 535.47 816.23 Z" fill="#F0B45C" fill-opacity="0.8"/>
+  <path d="M 512.00 548.00 L 483.64 872.15 A 20.00 20.00 0 0 1 460.75 890.18 A 346.00 346.00 0 0 1 202.40 702.48 A 20.00 20.00 0 0 1 212.48 675.14 Z" fill="#F0B45C" fill-opacity="0.5"/>
+  <circle cx="512.00" cy="548.00" r="94.00" fill="#FBD38D"/>
 </svg>

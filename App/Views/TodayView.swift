@@ -13,6 +13,13 @@ struct TodayView: View {
         return DayKey.weekdayName(key)
     }
 
+    /// The Postfach-Resümee belongs to today: while it is fresh, being prepared, or has something to report.
+    private var showsDigest: Bool {
+        guard store.selectedDay == store.today else { return false }
+        if store.currentDigest != nil || store.digestInFlight { return true }
+        return store.state.settings.digestEnabled && store.digestStatus != nil
+    }
+
     var body: some View {
         @Bindable var store = store
         let key = store.selectedDay
@@ -30,8 +37,20 @@ struct TodayView: View {
                         if !store.isConnected && !store.isDemo {
                             ConnectCard(showSettings: $showSettings)
                         }
+                        // In the morning the digest is the news of the day and comes first; later it follows the habits.
+                        if showsDigest && store.digestIsMorningNews {
+                            DigestCard()
+                                .transition(.move(edge: .top).combined(with: .opacity))
+                        }
                         RatingCard(dayKey: key)
                         HabitGrid(dayKey: key)
+                        if key == store.today {
+                            BalanceTeaserCard()
+                        }
+                        if showsDigest && !store.digestIsMorningNews {
+                            DigestCard()
+                                .transition(.opacity)
+                        }
                         UpcomingExamsCard()
                         NutritionTodayCard(dayKey: key)
                         JournalCard(dayKey: key)
@@ -439,9 +458,7 @@ struct JournalCard: View {
     var body: some View {
         let day = store.day(dayKey)
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                SectionLabel(title: "Tagebuch", systemImage: "book.closed.fill")
-                Spacer()
+            CardHeader("Tagebuch", systemImage: "book.closed.fill") {
                 if day.journalDirty || day.pending["journal"] != nil {
                     Image(systemName: "arrow.up.circle")
                         .font(.subheadline)
@@ -554,13 +571,21 @@ struct ConnectCard: View {
     @Binding var showSettings: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionLabel(title: "Mit dem Vault verbinden", systemImage: "link")
-            Text("Bis dahin bleibt alles auf dem iPhone. Nach der Einrichtung schreibt das Obsidian-Plugin jede Änderung in deine Daily Notes und Aufgaben.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            Button("Einrichten") { showSettings = true }
-                .buttonStyle(.borderedProminent)
+        HStack(alignment: .top, spacing: 14) {
+            TagwerkMark()
+                .frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Mit dem Vault verbinden")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Bis dahin bleibt alles auf dem iPhone. Nach der Einrichtung schreibt das Obsidian-Plugin jede Änderung in deine Daily Notes und Aufgaben.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Einrichten") { showSettings = true }
+                    .buttonStyle(.borderedProminent)
+                    .padding(.top, 2)
+            }
         }
         .card()
     }

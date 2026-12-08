@@ -30,7 +30,8 @@ enum Notifier {
         let center = UNUserNotificationCenter.current()
         guard await isAuthorized() else { return }
         let pending = await center.pendingNotificationRequests()
-        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("tw.") })
+        // The digest has its own schedule (scheduleDigest) and stays.
+        center.removePendingNotificationRequests(withIdentifiers: pending.map(\.identifier).filter { $0.hasPrefix("tw.") && !$0.hasPrefix(digestID) })
 
         let now = Date()
         let today = DayKey.today(now)
@@ -76,6 +77,148 @@ enum Notifier {
 
         for r in requests.prefix(60) { try? await center.add(r) }
         try? await center.setBadgeCount(overdue)
+    }
+}
+
+// MARK: - Postfach-Resümee
+
+extension Notifier {
+    static let digestID = "tw.digest"
+    /// A late digest that replaces the generic pointer which went out earlier.
+    static let digestNowID = "tw.digest.now"
+    static let digestCategory = "tw.digest"
+    static let digestCategoryWithSuggestions = "tw.digest.vorschlaege"
+    static let openDigestAction = "tw.digest.open"
+    static let openSuggestionsAction = "tw.digest.suggestions"
+
+    /// The buttons under a long-pressed digest; registered once at launch.
+    static func registerCategories() {
+        let open = UNNotificationAction(identifier: openDigestAction, title: "Resümee öffnen", options: [.foreground],
+                                        icon: UNNotificationActionIcon(systemImageName: "text.append"))
+        let suggestions = UNNotificationAction(identifier: openSuggestionsAction, title: "Terminvorschläge prüfen", options: [.foreground],
+                                               icon: UNNotificationActionIcon(systemImageName: "calendar.badge.plus"))
+        let plain = UNNotificationCategory(identifier: digestCategory, actions: [open], intentIdentifiers: [],
+                                           hiddenPreviewsBodyPlaceholder: "Postfach-Resümee", options: [])
+        let withSuggestions = UNNotificationCategory(identifier: digestCategoryWithSuggestions, actions: [open, suggestions], intentIdentifiers: [],
+                                                     hiddenPreviewsBodyPlaceholder: "Postfach-Resümee", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([plain, withSuggestions])
+    }
+
+    /// Sound and a normal interruption only when something important came in; otherwise the digest arrives quietly.
+    static func digestContent(_ digest: MailDigest?, mailboxes: [String], suggestions: Int, fire: Date) -> UNMutableNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.threadIdentifier = "tagwerk.digest"
+        content.categoryIdentifier = suggestions > 0 ? digestCategoryWithSuggestions : digestCategory
+        if let digest {
+            let text = DigestComposer.notification(digest)
+            content.title = text.title
+            var subtitle = text.subtitle
+            if fire.timeIntervalSince(digest.createdAt) > 2 * 3600 {
+                subtitle += " · Stand \(Format.moment(digest.createdAt, relativeTo: fire))"
+            }
+            content.subtitle = subtitle
+            content.body = text.body
+            let important = !digest.important.isEmpty
+            content.sound = important ? .default : nil
+            content.interruptionLevel = important ? .active : .passive
+            content.relevanceScore = important ? 0.8 : 0.3
+        } else {
+            content.title = "Postfach-Resümee"
+            content.body = mailboxes.isEmpty
+                ? "Tippe, um deine neuen Mails zusammenzufassen."
+                : "Tippe, um die neuen Mails aus \(Wording.list(mailboxes)) zusammenzufassen."
+            content.interruptionLevel = .passive
+            content.relevanceScore = 0.2
+        }
+        return content
+    }
+
+    /// Plans the digest for `fire`, replacing the previous plan. No notification for an empty digest.
+    static func scheduleDigest(_ digest: MailDigest?, at fire: Date, mailboxes: [String], suggestions: Int) async -> Bool {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [digestID])
+        guard await isAuthorized() else { return false }
+        if let digest, digest.isEmpty { return false }
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+        let content = digestContent(digest, mailboxes: mailboxes, suggestions: suggestions, fire: fire)
+        let request = UNNotificationRequest(identifier: digestID, content: content,
+                                            trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+        do {
+            try await center.add(request)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// The real digest after the generic pointer: delivered at once, without sound.
+    static func deliverDigestNow(_ digest: MailDigest, suggestions: Int) async {
+        let center = UNUserNotificationCenter.current()
+        guard await isAuthorized() else { return }
+        center.removeDeliveredNotifications(withIdentifiers: [digestID, digestNowID])
+        let content = digestContent(digest, mailboxes: digest.mailboxes, suggestions: suggestions, fire: Date())
+        content.sound = nil
+        content.interruptionLevel = .passive
+        try? await center.add(UNNotificationRequest(identifier: digestNowID, content: content, trigger: nil))
+    }
+
+    static func removeDigest() {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [digestID])
+    }
+
+    /// Once the digest is on screen, its notification has done its job.
+    static func clearDeliveredDigest() {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [digestID, digestNowID])
+    }
+}
+
+/// Taps on notifications: the digest opens its sheet, its second button the suggestions.
+/// Set as the delegate in the app's init, so a tap that launches the app is not lost; the route waits until the UI attaches.
+@MainActor
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationRouter()
+
+    enum Route {
+        case digest, suggestions
+    }
+
+    private var pending: Route?
+    private var handler: ((Route) -> Void)?
+
+    func attach(_ handler: @escaping (Route) -> Void) {
+        self.handler = handler
+        if let p = pending {
+            pending = nil
+            handler(p)
+        }
+    }
+
+    private func route(_ r: Route) {
+        if let handler { handler(r) } else { pending = r }
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let id = response.notification.request.identifier
+        let action = response.actionIdentifier
+        let r: Route?
+        if action == Notifier.openSuggestionsAction {
+            r = .suggestions
+        } else if id.hasPrefix(Notifier.digestID) && action != UNNotificationDismissActionIdentifier {
+            r = .digest
+        } else {
+            r = nil
+        }
+        Task { @MainActor in
+            if let r { self.route(r) }
+            completionHandler()
+        }
+    }
+
+    /// In the app the digest still shows as a banner, quietly.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler(notification.request.identifier.hasPrefix(Notifier.digestID) ? [.banner, .list] : [.banner, .list, .sound])
     }
 }
 

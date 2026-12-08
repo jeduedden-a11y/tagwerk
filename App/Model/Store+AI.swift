@@ -150,4 +150,24 @@ struct AIRouter {
         if claudeKey != nil { return "Claude über deinen API-Schlüssel" }
         return "Ohne KI: Formel aus deinen Gewohnheiten"
     }
+
+    /// The Postfach-Resümee: on the device first; Claude only when switched on for it, because whole mails would leave the iPhone.
+    func digester(timeout: TimeInterval) -> any MailDigester {
+        if appleAvailable, let d = AppleIntelligence.digester(userName: settings.userName, timeout: timeout) { return d }
+        if settings.digestUseClaude, let key = claudeKey {
+            var c = ClaudeClient(apiKey: key, model: settings.claudeModel)
+            c.timeout = timeout
+            c.userName = settings.userName
+            return c
+        }
+        return HeuristicDigester()
+    }
+
+    var digestStatusText: String {
+        if appleAvailable { return "Apple Intelligence fasst auf diesem iPhone zusammen, nichts verlässt das Gerät." }
+        if settings.digestUseClaude, claudeKey != nil {
+            return "Claude fasst zusammen: Absender, Betreff und Textanfang der Mails gehen dafür an Anthropic."
+        }
+        return "Ohne KI: Regeln ordnen nach Absender, Betreff und ersten Sätzen."
+    }
 }

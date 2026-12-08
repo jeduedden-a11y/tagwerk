@@ -11,7 +11,7 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.2.0"
+    MARKETING_VERSION: "1.3.0"
     CURRENT_PROJECT_VERSION: "1"
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: ""
@@ -49,12 +49,19 @@ targets:
         NSLocationWhenInUseUsageDescription: "Tagwerk misst beim Aufzeichnen eines Laufs Strecke und Tempo per GPS, auch bei gesperrtem Bildschirm."
         UIBackgroundModes:
           - location
+          - fetch
+        # Morning digest: iOS wakes the app shortly before the notification (Store+Digest.swift).
+        BGTaskSchedulerPermittedIdentifiers:
+          - io.github.jeduedden-a11y.tagwerk.digest
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.jeduedden-a11y.tagwerk
         PRODUCT_NAME: Tagwerk
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Second Home Screen icon, chosen in the settings (LogoViews.swift).
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: AppIconTagesbogen
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_EMIT_LOC_STRINGS: NO

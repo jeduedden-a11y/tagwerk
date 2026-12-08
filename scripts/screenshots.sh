@@ -73,6 +73,8 @@ iphone_set() {
   shot "$udid" "$appearance-planer-woche" -TWTab planer -TWPlanner woche
   shot "$udid" "$appearance-notiz" -TWTab notizen -TWNote "Mathematik/Analysis/Ableitung.md"
   shot "$udid" "$appearance-heute-unten" -TWTab heute -TWScroll unten
+  shot "$udid" "$appearance-resuemee" -TWTab heute -TWSheet resuemee
+  shot "$udid" "$appearance-vorschlaege" -TWTab planer -TWSheet vorschlaege
   for page in ernaehrung laufen gewicht; do
     shot "$udid" "$appearance-fitness-$page" -TWTab fitness -TWFitness "$page"
   done

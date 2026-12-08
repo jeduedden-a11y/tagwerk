@@ -55,6 +55,8 @@ Mit einer kostenlosen Apple-ID läuft die Signatur nach **7 Tagen** ab. Sideload
 - **KI-Bewertung**: Auf einem iPhone mit Apple Intelligence (15 Pro und neuer) läuft die Bewertung auf dem Gerät, ohne Schlüssel. Auf dem iPhone 14 braucht sie einen Claude-API-Schlüssel ([console.anthropic.com](https://console.anthropic.com) › API Keys, Prepaid-Guthaben). Voreingestellt ist `claude-haiku-5-5`. Ohne Schlüssel schätzt eine Formel aus deinen Gewohnheiten, die den Text nicht lesen kann.
 - **Postfächer**: Gmail mit `imap.gmail.com` und einem **App-Passwort** (Google-Konto › Sicherheit › Bestätigung in zwei Schritten › App-Passwörter). Schul-Mail bei IONOS mit `imap.ionos.de`, Benutzername ist die volle Adresse. Abruf nur lesend; nichts wird als gelesen markiert.
 - **Kalender**: Übernommene Termine landen zusätzlich in einem Kalender deiner Wahl, etwa „SV“ oder „Termine“ in iCloud. Den sieht dann auch Full Calendar in Obsidian.
+- **Postfach-Resümee**: einschalten, Uhrzeit wählen (voreingestellt 7:00) und die Postfächer, die es lesen soll. Die Mitteilungserlaubnis fragt die App erst beim Einschalten.
+- **App-Symbol**: ganz unten zwischen Bilanz-Rose und Tagesbogen wählen; beide gibt es in den Fassungen Standard, Dunkel und Getönt.
 
 ## Was wohin geschrieben wird
 
@@ -121,9 +123,22 @@ Die Lern-App Lernwerk (eigenes Repo `lernwerk`) nutzt dasselbe Daten-Repo, dense
 - **Stundenplan live aus WebUntis**: Die App meldet sich mit Benutzername und Passwort an (JSON-RPC `authenticate`, Passwort im Schlüsselbund) und lädt die Woche über dieselbe REST-Schnittstelle wie die WebUntis-Webseite; fällt die aus, nimmt sie die dokumentierte JSON-RPC-Methode `getTimetable`. Entfall, Raum- und Lehrerwechsel, Klausuren und Veranstaltungen kommen so, wie die Schule sie einträgt. Geladen werden die gewählte Woche und die nächsten zwei; offline zeigt der Planer den letzten Stand.
 - **Eigene Markierungen**: Jede Stunde lässt sich für dich auf „Entfall“, „nicht da“ (mit Grund) oder, wenn sich ein Uni-Termin überschneidet, „ich gehe trotzdem hin“ setzen. Überschneidet sich ein Termin der Art `uni` mit Unterricht, zeigt der Planer die Stunde als „Uni“, solange du nichts anderes sagst.
 - **Eigene Einträge und Klausuren** landen als Notiz in `01 Leben/Termine`, wiederkehrende im Format von Full Calendar (`type: recurring`, `daysOfWeek`, `startRecur`, `endRecur`), mit `kategorie` (`termin`, `uni`, `klausur`) und bei Klausuren `fach`. Notizen, die du in Obsidian oder im Chat mit Claude dort anlegst, erscheinen ebenso im Planer.
-- **Vorschläge**: Daten aus Mails und aus WebUntis-Mitteilungen erscheinen gestrichelt; ein Tipp übernimmt sie in den Vault.
+- **Vorschläge**: Daten aus Mails und aus WebUntis-Mitteilungen erscheinen gestrichelt; ein Tipp übernimmt sie in den Vault. Ein Band unter der Wochenleiste führt zum schnellen Aussortieren: Haken übernimmt, Kreuz verwirft, nach rechts oder links wischen ebenso; „Unsicher“ filtert die Vorschläge mit wenig Konfidenz, die sich auch alle auf einmal verwerfen lassen. Jedes Verwerfen lässt sich sofort widerrufen. „Absender stumm“ (nach links wischen) beendet Vorschläge aus den Mails eines Absenders; die Liste steht in den Einstellungen.
 
 **Stundenplan-Änderungen** `01 Leben/Schule/Stundenplan-Änderungen.md`: Tabelle der eigenen Markierungen, die Daten stehen als Kommentar darunter. Das Plugin schreibt die Notiz bei jeder Änderung neu.
+
+## Postfach-Resümee
+
+Einmal am Tag zur gewählten Uhrzeit eine Mitteilung mit dem, was seit dem letzten Resümee (mindestens 24 Stunden, höchstens drei Tage) in den gewählten Postfächern angekommen ist: Wichtiges zuerst mit Absender und einem Satz, dann wie viele Mails warten können, Newsletter und Werbung nur gezählt. Ein Tipp öffnet das ganze Resümee, ein langer Druck bietet zusätzlich „Terminvorschläge prüfen“, wenn welche offen sind. Mit Ton kommt die Mitteilung nur, wenn etwas Wichtiges dabei ist.
+
+- **Wer fasst zusammen**: Apple Intelligence auf dem Gerät, wenn vorhanden. Sonst Claude, aber nur, wenn du es im Resümee ausdrücklich einschaltest, weil dann Absender, Betreff und Textanfang der Mails an Anthropic gehen. Sonst Regeln ohne KI: Listen- und Werbe-Header, Absender, Signalwörter wie „Frist“ oder „verschoben“ und der erste echte Satz der Mail.
+- **Wann gelesen wird**: Die App bittet iOS um einen Hintergrundlauf etwa 75 Minuten vor der Uhrzeit. Ob und wann er kommt, entscheidet iOS (Akku, Nutzung, Hintergrundaktualisierung an). Liegt bis zur Uhrzeit kein frisches Resümee vor, kommt ein kurzer Hinweis, und das Resümee entsteht beim Öffnen; ein späterer Hintergrundlauf ersetzt den Hinweis still. Beim Öffnen der App wird neu gelesen, wenn das letzte Resümee älter als drei Stunden ist.
+- **Heute**: Morgens steht das Resümee oben, ab Mittag unter den Gewohnheiten. Wischen nach rechts macht aus einer Mail eine Aufgabe; „In Mail öffnen“ springt zur Nachricht, wenn das Konto in Apple Mail eingerichtet ist.
+- Gelesen wird nur, nichts wird als gelesen markiert. Gespeichert bleiben die letzten sieben Resümees, nur auf dem Gerät.
+
+## Bilanz
+
+Im Verlauf steht oben die Bilanz der Gewohnheiten, gerechnet wie das Habits Overview im Vault: Quote = erledigt ÷ (Soll pro Woche × Tage ÷ 7), Wertung = (Quote − 1) × 5, gewichtete Gesamtwertung, dieselben Farben. Eine Rose zeigt alle drei Zeiträume übereinander: das Blatt die Woche, der Strich zwei Wochen, der Schatten 30 Tage, der Kreis das Soll. Darunter der Kurs der drei Gesamtwertungen und jede Gewohnheit auf ihrer Skala mit Tendenz und Serie. Die Wochenleiste darüber lässt sich bis zu einem halben Jahr zurückwischen; ein Tipp auf eine Woche zeigt die Bilanz, wie sie damals stand. Auf Heute fasst eine Karte die Woche in einer Zeile zusammen.
 
 ## Notizen
 
@@ -141,6 +156,7 @@ An Claude gehen: Tagebuchtext, abgehakte Gewohnheiten mit Wochenstand, Gewicht, 
 - Mit kostenloser Apple-ID: Neu-Signieren alle 7 Tage.
 - Schul-Mail per IMAP funktioniert mit IONOS und ähnlichen Anbietern, nicht mit Microsoft 365.
 - Kein Widget.
+- Das Postfach-Resümee hängt am Hintergrundlauf, den iOS gewährt. Ist die Hintergrundaktualisierung aus oder die App lange nicht benutzt, kommt zur Uhrzeit nur der Hinweis.
 - WebUntis-Anmeldung nur mit Benutzername und Passwort; Schulen mit reiner Microsoft- oder IServ-Anmeldung gehen so nicht. Die Schnittstelle der Webseite ist nicht offiziell dokumentiert und kann sich ändern.
 - Notizen sind in der App nur lesbar.
 - Kein Import aus Apple Health: dafür braucht die App eine Berechtigung, die mit kostenloser Signierung über Sideloadly nicht verlässlich mitkommt.
@@ -150,5 +166,6 @@ An Claude gehen: Tagebuchtext, abgehakte Gewohnheiten mit Wochenstand, Gewicht, 
 
 - `App/` SwiftUI-App (iOS 26), `Packages/TagwerkCore/` testbarer Kern (Verschlüsselung, Protokoll, IMAP, MIME, Terminerkennung, KI-Anbindung), `bridge/` Obsidian-Plugin in TypeScript.
 - Das Xcode-Projekt entsteht aus `project.yml` mit [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+- Die App-Symbole zeichnet `scripts/make_icons.py` aus derselben Geometrie wie das animierte Logo in `App/Views/LogoViews.swift` (`py -3 scripts/make_icons.py --png`, braucht Chrome oder Edge); `docs/logo-animation.html` zeigt die Animation im Browser.
 - `bridge/tests/make-vectors.ts` erzeugt Testvektoren, mit denen der Swift-Kern prüft, dass er Dateien des Plugins byte-genau entschlüsselt und dekodiert.
-- Der Workflow `.github/workflows/build.yml` testet beide Seiten, schickt in einem Ende-zu-Ende-Lauf echte verschlüsselte Einträge vom Swift-Kern über die GitHub-API durch das Plugin und wieder zurück, baut die unsignierte IPA und macht Screenshots im Simulator (Startargumente `-TWDemo YES -TWTab heute|fitness|aufgaben|termine|verlauf|einstellungen`, für Fitness zusätzlich `-TWFitness ernaehrung|laufen|gewicht`). Die Screenshots landen im Branch `ci-screenshots`.
+- Der Workflow `.github/workflows/build.yml` testet beide Seiten, schickt in einem Ende-zu-Ende-Lauf echte verschlüsselte Einträge vom Swift-Kern über die GitHub-API durch das Plugin und wieder zurück, baut die unsignierte IPA und macht Screenshots im Simulator (Startargumente `-TWDemo YES -TWTab heute|fitness|aufgaben|termine|verlauf|einstellungen`, für Fitness zusätzlich `-TWFitness ernaehrung|laufen|gewicht`, für Resümee und Vorschläge `-TWSheet resuemee|vorschlaege`). Die Screenshots landen im Branch `ci-screenshots`.

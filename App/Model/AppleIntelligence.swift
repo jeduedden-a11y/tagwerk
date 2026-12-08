@@ -48,6 +48,18 @@ enum AppleIntelligence {
         return nil
         #endif
     }
+
+    static func digester(userName: String, timeout: TimeInterval) -> (any MailDigester)? {
+        #if canImport(FoundationModels)
+        return AppleDigester(userName: userName, timeout: timeout)
+        #else
+        return nil
+        #endif
+    }
+}
+
+struct AppleTimeout: LocalizedError {
+    var errorDescription: String? { "Apple Intelligence hat zu lange gebraucht." }
 }
 
 #if canImport(FoundationModels)
@@ -120,6 +132,75 @@ struct AppleStructurer: AppointmentStructurer {
                                         allDay: g.ganztaegig || start == nil, location: g.ort.isEmpty ? nil : g.ort,
                                         confidence: min(1, max(0, g.sicherheit)))
         }
+    }
+}
+
+@Generable
+struct GeneratedDigestEntry {
+    @Guide(description: "Nummer der Mail aus den eckigen Klammern")
+    var nr: Int
+    @Guide(description: "Genau eines von: wichtig, spaeter, werbung")
+    var prioritaet: String
+    @Guide(description: "Ein Satz auf Deutsch, höchstens 14 Wörter: worum es geht und was zu tun ist")
+    var zusammenfassung: String
+    @Guide(description: "Wahr, wenn die Mail um eine Handlung oder Antwort bittet")
+    var aufgabe: Bool
+    @Guide(description: "Wahr, wenn die Mail einen konkreten Termin oder eine Frist nennt")
+    var termin: Bool
+}
+
+@Generable
+struct GeneratedDigest {
+    @Guide(description: "Ein Satz auf Deutsch, höchstens 18 Wörter, das Wichtigste zuerst")
+    var ueberschrift: String
+    @Guide(description: "Ein Eintrag je Mail")
+    var eintraege: [GeneratedDigestEntry]
+}
+
+/// The digest on the device. Small batches with short texts: the on-device model has a small context window.
+struct AppleDigester: MailDigester {
+    var userName: String
+    var timeout: TimeInterval
+    var name: String { "Apple Intelligence" }
+    var batchSize: Int { 4 }
+
+    func digest(_ mails: [DigestMail], now: Date) async throws -> DigestDraft {
+        guard !mails.isEmpty else { return DigestDraft(headline: nil, entries: []) }
+        let seconds = timeout
+        // Whichever finishes first: the model or the clock. A cancelled model call ends early.
+        return try await withThrowingTaskGroup(of: DigestDraft.self) { group in
+            group.addTask { try await self.run(mails, now: now) }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(1, seconds) * 1_000_000_000))
+                throw AppleTimeout()
+            }
+            defer { group.cancelAll() }
+            guard let first = try await group.next() else { throw AppleTimeout() }
+            return first
+        }
+    }
+
+    private func run(_ mails: [DigestMail], now: Date) async throws -> DigestDraft {
+        let session = LanguageModelSession(instructions: Prompts.digestInstructions(userName: userName))
+        let response = try await session.respond(to: Prompts.digestInput(mails, now: now, textLimit: 500), generating: GeneratedDigest.self)
+        let g = response.content
+        var seen = Set<Int>()
+        let entries: [DigestEntry] = g.eintraege.compactMap { e in
+            guard mails.indices.contains(e.nr), seen.insert(e.nr).inserted else { return nil }
+            return DigestEntry(index: e.nr, priority: AppleDigester.priority(e.prioritaet),
+                               summary: e.zusammenfassung.trimmingCharacters(in: .whitespacesAndNewlines),
+                               task: e.aufgabe, appointment: e.termin)
+        }
+        let headline = g.ueberschrift.trimmingCharacters(in: .whitespacesAndNewlines)
+        return DigestDraft(headline: headline.isEmpty ? nil : headline, entries: entries)
+    }
+
+    /// The small model writes "später", "Wichtig" or "Werbung/Newsletter" now and then.
+    static func priority(_ raw: String) -> DigestPriority {
+        let p = raw.lowercased().folding(options: .diacriticInsensitive, locale: Locale(identifier: "de_DE"))
+        if p.contains("wichtig") { return .wichtig }
+        if p.contains("werb") || p.contains("newsletter") { return .werbung }
+        return .spaeter
     }
 }
 #endif

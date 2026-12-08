@@ -522,8 +522,13 @@ struct RunStatsCard: View {
             let longest = runs.map(\.distanceKm).max() ?? 0
             let best = runs.filter { $0.distanceKm >= 1 }.map(\.pace).min()
             let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+            let before = DayKey.adding(-28, to: weekStart)
+            let lastFour = runs.filter { $0.date >= before && $0.date < weekStart }.reduce(0) { $0 + $1.distanceKm }
+            let insight = lastFour > 0
+                ? "Diese Woche \(RunFormat.km(week)) km, in den vier Wochen davor im Schnitt \(RunFormat.km(lastFour / 4)) km."
+                : "Diese Woche \(RunFormat.km(week)) km."
             VStack(alignment: .leading, spacing: 12) {
-                SectionLabel(title: "Statistik", systemImage: "chart.bar.xaxis")
+                CardHeader("Statistik", systemImage: "chart.bar.xaxis", insight: insight)
                 LazyVGrid(columns: columns, spacing: 10) {
                     stat("Diese Woche", "\(RunFormat.km(week)) km")
                     stat("Dieser Monat", "\(RunFormat.km(month)) km")
@@ -558,7 +563,12 @@ struct RunListCard: View {
         let model = RunChartModel(runs: store.state.runs)
         if !runs.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
-                SectionLabel(title: "Läufe", systemImage: "list.bullet")
+                CardHeader("Läufe", systemImage: "list.bullet") {
+                    Text(verbatim: "\(runs.count)")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
                 ForEach(showAll ? runs : Array(runs.prefix(8))) { r in
                     Button {
                         detail = r
