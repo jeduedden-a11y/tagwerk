@@ -51,7 +51,7 @@ struct DigestCard: View {
     }
 }
 
-/// "2 wichtig · 5 können warten · 3 Newsletter" as chips; stacked when the text is large.
+/// "2 wichtig · 5 können warten · 3 Newsletter" as chips in one line; a chip that no longer fits starts the next.
 struct DigestCounts: View {
     var digest: MailDigest
 
@@ -74,18 +74,14 @@ struct DigestCounts: View {
 
     var body: some View {
         let list = chips
+        let flow = FlowLayout(spacing: 6, lineSpacing: 6)
         if list.isEmpty {
             Text("Keine neuen Mails seit \(Format.moment(digest.since)).")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    ForEach(list) { CountChip(count: $0.count, label: $0.label, tint: $0.tint) }
-                }
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(list) { CountChip(count: $0.count, label: $0.label, tint: $0.tint) }
-                }
+            flow {
+                ForEach(list) { CountChip(count: $0.count, label: $0.label, tint: $0.tint) }
             }
         }
     }
@@ -269,10 +265,11 @@ struct DigestRow: View {
                 .foregroundStyle(compact ? Color.secondary : Color.primary)
                 .fixedSize(horizontal: false, vertical: true)
             if !compact {
-                HStack(spacing: 10) {
+                // The symbol inside the text: a Label in a List row gets an icon column and drifts away from its word.
+                HStack(spacing: 12) {
                     Text(item.mailbox)
-                    if item.task { Label("Aufgabe", systemImage: "checklist") }
-                    if item.appointment { Label("Termin", systemImage: "calendar") }
+                    if item.task { Text("\(Image(systemName: "checklist")) Aufgabe") }
+                    if item.appointment { Text("\(Image(systemName: "calendar")) Termin") }
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)

@@ -150,7 +150,7 @@ struct SuggestionsSheet: View {
     }
 }
 
-/// Compact and decisive: date, title, time and source on the left, cross and check on the right.
+/// Compact and decisive: date, title, time and source on the left, check above cross on the right.
 struct SuggestionTriageRow: View {
     @Environment(Store.self) private var store
     var suggestion: Suggestion
@@ -162,20 +162,9 @@ struct SuggestionTriageRow: View {
         HStack(alignment: .center, spacing: 12) {
             DateBadge(date: s.date)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(s.title)
-                        .font(.headline)
-                        .lineLimit(2)
-                    if s.isUncertain {
-                        Text("unsicher")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.16), in: .capsule)
-                            .fixedSize()
-                    }
-                }
+                Text(s.title)
+                    .font(.headline)
+                    .lineLimit(3)
                 Text(when(s))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -183,12 +172,25 @@ struct SuggestionTriageRow: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
-                if s.isUncertain, !s.context.isEmpty {
-                    Text("„\(s.context)“")
-                        .font(.footnote)
-                        .italic()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                if s.isUncertain {
+                    // The flag next to the sentence it comes from, so the title keeps the full width.
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("unsicher")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.16), in: .capsule)
+                            .fixedSize()
+                        if !s.context.isEmpty {
+                            Text("„\(s.context)“")
+                                .font(.footnote)
+                                .italic()
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                        }
+                    }
+                    .padding(.top, 2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,34 +201,37 @@ struct SuggestionTriageRow: View {
             .accessibilityHint("Öffnet den Vorschlag zum Bearbeiten")
             .accessibilityAction { edit() }
 
-            Button {
-                store.dismiss(s)
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.semibold))
-            }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .tint(.gray)
-            .accessibilityLabel("Verwerfen")
-
-            Button {
-                accept(s)
-            } label: {
-                if accepting {
-                    ProgressView()
-                } else {
-                    Image(systemName: "checkmark")
-                        .font(.body.weight(.bold))
+            // One narrow column instead of two buttons side by side leaves the text the width it needs.
+            VStack(spacing: 10) {
+                Button {
+                    accept(s)
+                } label: {
+                    if accepting {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "checkmark")
+                            .font(.body.weight(.bold))
+                    }
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(.green)
+                .disabled(accepting)
+                .accessibilityLabel("Übernehmen")
+
+                Button {
+                    store.dismiss(s)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
+                .tint(.gray)
+                .accessibilityLabel("Verwerfen")
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
-            .tint(.green)
-            .disabled(accepting)
-            .accessibilityLabel("Übernehmen")
         }
         .padding(.vertical, 4)
         .swipeActions(edge: .leading, allowsFullSwipe: true) {

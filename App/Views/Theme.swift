@@ -204,11 +204,13 @@ struct CardHeader<Trailing: View>: View {
                 trailing
             }
             if let insight, !insight.isEmpty {
+                // Always the whole sentence, however many lines it needs.
                 Text(insight)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                    .lineLimit(nil)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .contentTransition(.opacity)
             }
         }
     }
@@ -217,6 +219,62 @@ struct CardHeader<Trailing: View>: View {
 extension CardHeader where Trailing == EmptyView {
     init(_ title: String, systemImage: String, insight: String? = nil) {
         self.init(title, systemImage: systemImage, insight: insight) { EmptyView() }
+    }
+}
+
+/// Places views side by side like words in a sentence and starts a new line when the next one no longer fits.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    var lineSpacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = arrange(sizes(of: subviews), width: proposal.width ?? .infinity)
+        let width = lines.map(\.width).max() ?? 0
+        let height = lines.map(\.height).reduce(0, +) + lineSpacing * CGFloat(max(lines.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let measured = sizes(of: subviews)
+        var y = bounds.minY
+        for line in arrange(measured, width: bounds.width) {
+            var x = bounds.minX
+            for index in line.items {
+                let size = measured[index]
+                subviews[index].place(at: CGPoint(x: x, y: y + (line.height - size.height) / 2),
+                                      proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += line.height + lineSpacing
+        }
+    }
+
+    private struct Line {
+        var items: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func sizes(of subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(.unspecified) }
+    }
+
+    private func arrange(_ sizes: [CGSize], width: CGFloat) -> [Line] {
+        var lines: [Line] = []
+        var line = Line()
+        for (index, size) in sizes.enumerated() {
+            let needed = line.items.isEmpty ? size.width : line.width + spacing + size.width
+            if needed > width, !line.items.isEmpty {
+                lines.append(line)
+                line = Line(items: [index], width: size.width, height: size.height)
+            } else {
+                line.items.append(index)
+                line.width = needed
+                line.height = max(line.height, size.height)
+            }
+        }
+        if !line.items.isEmpty { lines.append(line) }
+        return lines
     }
 }
 
