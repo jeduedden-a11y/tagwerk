@@ -2,7 +2,9 @@ name: Bauen
 
 on:
   push:
-    branches: [main]
+    # Feature branches build on every push too: Swift is only compiled here, never locally.
+    # The release job still runs for main only.
+    branches: [main, "feature/**"]
   workflow_dispatch:
     inputs:
       runner:
