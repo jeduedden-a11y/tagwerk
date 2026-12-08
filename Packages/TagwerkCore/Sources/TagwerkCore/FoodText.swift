@@ -83,6 +83,32 @@ public struct FoodPhrase: Hashable, Sendable {
     public var unit: FoodUnit?
     /// What is left to look up, e.g. "vollkornbrot".
     public var name: String
+
+    public init(raw: String, quantity: Double?, unit: FoodUnit?, name: String) {
+        self.raw = raw
+        self.quantity = quantity
+        self.unit = unit
+        self.name = name
+    }
+}
+
+/// One food a model found in a free description: the words used, a plain German name to look up, and its weight.
+public struct MealPart: Hashable, Sendable {
+    public var raw: String
+    public var name: String
+    public var grams: Double
+
+    public init(raw: String, name: String, grams: Double) {
+        self.raw = raw
+        self.name = name
+        self.grams = grams
+    }
+}
+
+/// Splits a meal description into foods with estimated grams. Nutrition values still come from the food database.
+public protocol MealDescriber: Sendable {
+    var name: String { get }
+    func describeMeal(_ text: String) async throws -> [MealPart]
 }
 
 public enum FoodText {
@@ -388,6 +414,19 @@ public final class FoodIndex: @unchecked Sendable {
         let measures = alias(for: best.item.name)?.alias
         return ResolvedFood(phrase: phrase, item: best.item, grams: Self.grams(for: phrase, item: best.item, alias: measures),
                             alternatives: matches.dropFirst().map(\.item))
+    }
+
+    /// Looks up what a model found; its gram estimate replaces the database's portion guess.
+    public func resolveParts(_ parts: [MealPart]) -> (found: [ResolvedFood], unknown: [FoodPhrase]) {
+        var found: [ResolvedFood] = []
+        var unknown: [FoodPhrase] = []
+        for part in parts {
+            let p = FoodPhrase(raw: part.raw, quantity: nil, unit: nil, name: FoodText.fold(part.name))
+            guard var r = resolve(p) else { unknown.append(p); continue }
+            if part.grams > 0 { r.grams = (part.grams * 10).rounded() / 10 }
+            found.append(r)
+        }
+        return (found, unknown)
     }
 
     public func resolveAll(_ text: String) -> (found: [ResolvedFood], unknown: [FoodPhrase]) {

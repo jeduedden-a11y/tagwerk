@@ -49,6 +49,14 @@ enum AppleIntelligence {
         #endif
     }
 
+    static func mealDescriber() -> (any MealDescriber)? {
+        #if canImport(FoundationModels)
+        return AppleMealDescriber()
+        #else
+        return nil
+        #endif
+    }
+
     static func digester(userName: String, timeout: TimeInterval) -> (any MailDigester)? {
         #if canImport(FoundationModels)
         return AppleDigester(userName: userName, timeout: timeout)
@@ -71,6 +79,34 @@ struct GeneratedAssessment {
     var begruendung: String
     @Guide(description: "Schlüssel der Gewohnheiten, die der Text heute eindeutig als erledigt berichtet, sonst eine leere Liste")
     var erkannteGewohnheiten: [String]
+}
+
+@Generable
+struct GeneratedMealPart {
+    @Guide(description: "Die Worte aus der Beschreibung")
+    var text: String
+    @Guide(description: "Schlichter deutscher Name wie in einer Nährwerttabelle, ohne Menge")
+    var lebensmittel: String
+    @Guide(description: "Geschätztes Gewicht in Gramm")
+    var gramm: Double
+}
+
+@Generable
+struct GeneratedMeal {
+    var teile: [GeneratedMealPart]
+}
+
+struct AppleMealDescriber: MealDescriber {
+    var name: String { "Apple Intelligence" }
+
+    func describeMeal(_ text: String) async throws -> [MealPart] {
+        let session = LanguageModelSession(instructions: Prompts.mealInstructions)
+        let response = try await session.respond(to: String(text.prefix(2000)), generating: GeneratedMeal.self)
+        return response.content.teile.compactMap { p in
+            let name = p.lebensmittel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? nil : MealPart(raw: p.text, name: name, grams: min(max(p.gramm, 0), 3000))
+        }
+    }
 }
 
 struct AppleDayRater: DayRater {

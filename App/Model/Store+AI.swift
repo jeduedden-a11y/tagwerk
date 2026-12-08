@@ -166,6 +166,12 @@ struct AIRouter {
         return HeuristicStructurer()
     }
 
+    /// Meal descriptions: only the typed text leaves the phone, so any available model may read it.
+    func mealDescriber() -> (any MealDescriber)? {
+        if appleAvailable, let d = AppleIntelligence.mealDescriber() { return d }
+        return cloud(timeout: 30)
+    }
+
     var statusText: String {
         if appleAvailable { return "Apple Intelligence auf diesem iPhone" }
         if cloudKey != nil { return "\(cloudName) über deinen API-Schlüssel" }

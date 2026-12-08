@@ -176,6 +176,13 @@ public enum Prompts {
         return lines.joined(separator: "\n")
     }
 
+    public static let mealInstructions = """
+    Du zerlegst eine Beschreibung einer Mahlzeit in einzelne Lebensmittel.
+    Für jedes Lebensmittel: "text" sind die Worte aus der Beschreibung; "lebensmittel" ist ein schlichter deutscher Name, wie er in einer Nährwerttabelle steht (zum Beispiel "Vollkornbrot", "Hühnerei gekocht", "Vollmilch", "Butter"), ohne Menge und ohne Marke; "gramm" ist das geschätzte Gewicht der gegessenen Menge in Gramm, bei Getränken Milliliter als Gramm.
+    Zerlege zusammengesetzte Gerichte nur, wenn die Zutaten genannt sind; sonst nimm das Gericht als ein Lebensmittel ("Spaghetti Bolognese").
+    Ohne Mengenangabe schätze eine übliche Portion. Erfinde keine Lebensmittel, die nicht genannt sind.
+    """
+
     public static let extractionInstructions = """
     Du liest eine E-Mail und findest konkrete Termine, die für den Empfänger relevant sind: Treffen, Sitzungen, Unterricht, Prüfungen, Abgaben, Fristen, Veranstaltungen.
     Übernimm keine Daten aus zitierten älteren Nachrichten, keine Versanddaten, keine Werbung oder Newsletter-Aktionen, keine Termine vor dem Empfangsdatum.
@@ -256,7 +263,7 @@ func schema(_ type: Any, _ extra: [String: Any] = [:]) -> [String: Any] {
 
 /// A model reached over the network that answers with one structured object. The three tasks (rating,
 /// appointment extraction, mail digest) are written once against this and shared by Claude and Gemini.
-public protocol ToolCallingModel: DayRater, AppointmentStructurer, MailDigester {
+public protocol ToolCallingModel: DayRater, AppointmentStructurer, MailDigester, MealDescriber {
     var userName: String { get }
     /// `tool` holds "name", "description" and a JSON schema under "input_schema"; the answer is the object it describes.
     func call(system: String, user: String, tool: [String: Any], maxTokens: Int) async throws -> [String: Any]
@@ -407,6 +414,30 @@ extension ToolCallingModel {
     }
 }
 
+extension ToolCallingModel {
+    public func describeMeal(_ text: String) async throws -> [MealPart] {
+        let item: [String: Any] = schema("object", [
+            "properties": [
+                "text": schema("string"),
+                "lebensmittel": schema("string"),
+                "gramm": schema("number", ["minimum": 0]),
+            ] as [String: Any],
+            "required": ["text", "lebensmittel", "gramm"],
+        ])
+        let tool: [String: Any] = [
+            "name": "mahlzeit",
+            "description": "Gibt die Lebensmittel der Mahlzeit zurück.",
+            "input_schema": schema("object", ["properties": ["teile": schema("array", ["items": item])] as [String: Any], "required": ["teile"]]),
+        ]
+        let input = try await call(system: Prompts.mealInstructions, user: String(text.prefix(2000)), tool: tool, maxTokens: 800)
+        return (input["teile"] as? [[String: Any]] ?? []).compactMap { t in
+            guard let name = (t["lebensmittel"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return nil }
+            let grams = (t["gramm"] as? NSNumber)?.doubleValue ?? 0
+            return MealPart(raw: (t["text"] as? String) ?? name, name: name, grams: min(max(grams, 0), 3000))
+        }
+    }
+}
+
 // MARK: - Gemini (generateContent with a JSON response schema)
 
 public enum GeminiError: LocalizedError {
@@ -435,7 +466,7 @@ public struct GeminiClient: ToolCallingModel {
 
     public var name: String { "Gemini (\(model))" }
 
-    public init(apiKey: String, model: String = "gemini-2.5-flash", session: URLSession = .shared) {
+    public init(apiKey: String, model: String = "gemini-flash-latest", session: URLSession = .shared) {
         self.apiKey = apiKey
         self.model = model
         self.session = session
@@ -451,22 +482,30 @@ public struct GeminiClient: ToolCallingModel {
         // The key travels in a header, never in the URL.
         req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
-        var config: [String: Any] = [
+        // No thinking settings: the "latest" alias can point at model generations that take different ones.
+        // Thinking shares the output budget, so it gets room on top of the answer.
+        let config: [String: Any] = [
             "responseMimeType": "application/json",
             "responseJsonSchema": tool["input_schema"] ?? [:],
-            "maxOutputTokens": maxTokens + 200,
+            "maxOutputTokens": maxTokens + 4000,
             "temperature": 0.3,
         ]
-        // Flash models think by default and spend the output budget on it; these short tasks need none.
-        if id.contains("flash") { config["thinkingConfig"] = ["thinkingBudget": 0] }
         let body: [String: Any] = [
             "systemInstruction": ["parts": [["text": system + "\n\n" + (tool["description"] as? String ?? "")]]],
             "contents": [["role": "user", "parts": [["text": user]]]],
             "generationConfig": config,
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await session.data(for: req)
-        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        // The free tier answers "busy" (429, 503) now and then: one more try after a short pause, if time allows.
+        let started = Date()
+        var (data, resp) = try await session.data(for: req)
+        var status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        if [429, 500, 503].contains(status), Date().timeIntervalSince(started) < timeout / 2 {
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            req.timeoutInterval = max(5, timeout - Date().timeIntervalSince(started))
+            (data, resp) = try await session.data(for: req)
+            status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        }
         guard status == 200 else {
             let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
                 .flatMap { ($0["error"] as? [String: Any])?["message"] as? String } ?? String(data: data, encoding: .utf8) ?? ""

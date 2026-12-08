@@ -165,7 +165,7 @@ struct SettingsView: View {
             Text("KI-Bewertung")
         } footer: {
             Text(draft.cloudProvider == "gemini"
-                 ? "Reihenfolge: Apple Intelligence auf dem Gerät, sonst Gemini, sonst eine Formel aus deinen Gewohnheiten. An Google gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Nutze einen Schlüssel aus einem Projekt mit Abrechnung: In der kostenlosen Stufe darf Google Eingaben auswerten, und für Nutzer in der EU ist sie nicht vorgesehen. Deine eigene Bewertung überschreibt die KI immer."
+                 ? "Reihenfolge: Apple Intelligence auf dem Gerät, sonst Gemini, sonst eine Formel aus deinen Gewohnheiten. An Google gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Voreingestellt ist „gemini-flash-latest“, das jeweils aktuelle Flash-Modell, das die kostenlose Stufe abdeckt. In der kostenlosen Stufe darf Google die Eingaben auswerten, und die Anfragen pro Minute und Tag sind begrenzt. Deine eigene Bewertung überschreibt die KI immer."
                  : "Reihenfolge: Apple Intelligence auf dem Gerät, sonst Claude, sonst eine Formel aus deinen Gewohnheiten. An Claude gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und als Maßstab bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Deine eigene Bewertung überschreibt die KI immer.")
         }
     }

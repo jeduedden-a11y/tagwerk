@@ -581,6 +581,10 @@ struct DescribeMealView: View {
     @State private var rows: [Row] = []
     @State private var unknown: [FoodPhrase] = []
     @State private var evaluated = false
+    @State private var working = false
+    /// Who read the text last time: a model's name, or nil for the rules on the phone.
+    @State private var readBy: String?
+    @State private var aiError: String?
     @State private var meal: Meal = .snack
     @FocusState private var focused: Bool
 
@@ -602,16 +606,22 @@ struct DescribeMealView: View {
                 Button {
                     evaluate()
                 } label: {
-                    Label("Auswerten", systemImage: "text.magnifyingglass")
+                    HStack {
+                        Label("Auswerten", systemImage: "text.magnifyingglass")
+                        if working {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
                 }
-                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || !store.foodIndexReady)
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || !store.foodIndexReady || working)
             } header: {
                 Text("Was hast du gegessen?")
             } footer: {
-                Text("Wird auf dem iPhone gelesen, ohne KI-Dienst: Mengen wie „2“, „200 g“, „1 Scheibe“ oder „ein Glas“ und Lebensmittel aus dem Bundeslebensmittelschlüssel. Prüf die Grammzahlen, Portionen sind Durchschnittswerte.")
+                Text(footer)
             }
             if evaluated {
-                Section("Erkannt") {
+                Section(readBy.map { "Erkannt von " + $0 } ?? "Erkannt") {
                     if rows.isEmpty { Text("Nichts erkannt.").foregroundStyle(.secondary) }
                     ForEach($rows) { $row in
                         VStack(alignment: .leading, spacing: 6) {
@@ -691,10 +701,44 @@ struct DescribeMealView: View {
         }
     }
 
+    private var footer: String {
+        var t: String
+        if let describer = store.ai.mealDescriber() {
+            t = describer.name.hasPrefix("Apple")
+                ? "Apple Intelligence liest die Beschreibung auf dem iPhone und schätzt die Mengen."
+                : "\(store.ai.cloudName) liest die Beschreibung und schätzt die Mengen; dafür geht nur dieser Text an \(store.ai.usesGemini ? "Google" : "Anthropic")."
+            t += " Die Nährwerte kommen aus dem Bundeslebensmittelschlüssel."
+        } else {
+            t = "Wird auf dem iPhone gelesen, ohne KI-Dienst: Mengen wie „2“, „200 g“, „1 Scheibe“ oder „ein Glas“ und Lebensmittel aus dem Bundeslebensmittelschlüssel."
+        }
+        if let aiError { t += " Die KI hat nicht geantwortet (\(aiError)), darum haben die Regeln auf dem iPhone ausgewertet." }
+        return t + " Prüf die Grammzahlen."
+    }
+
     private func evaluate() {
         focused = false
         guard let index = FoodDatabase.shared.index else { return }
-        let r = index.resolveAll(text)
+        let input = text
+        guard let describer = store.ai.mealDescriber() else {
+            show(index.resolveAll(input), by: nil)
+            return
+        }
+        working = true
+        Task {
+            do {
+                let parts = try await describer.describeMeal(input)
+                aiError = nil
+                show(parts.isEmpty ? index.resolveAll(input) : index.resolveParts(parts), by: describer.name)
+            } catch {
+                aiError = error.localizedDescription
+                show(index.resolveAll(input), by: nil)
+            }
+            working = false
+        }
+    }
+
+    private func show(_ r: (found: [ResolvedFood], unknown: [FoodPhrase]), by: String?) {
+        readBy = by
         rows = r.found.map { f in
             Row(phrase: f.phrase, options: [f.item] + f.alternatives.prefix(7), choice: 0, gramsText: NutritionFormat.amount(f.grams))
         }

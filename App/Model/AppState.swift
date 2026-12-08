@@ -312,8 +312,9 @@ struct AppSettings: Codable, Hashable {
     var userName = ""
     var claudeModel = "claude-haiku-5-5"
     /// Which cloud model reads text when Apple Intelligence is missing: "claude" or "gemini", each with its own key.
-    var cloudProvider = "claude"
-    var geminiModel = "gemini-2.5-flash"
+    var cloudProvider = "gemini"
+    /// The alias Google moves to its current Flash model, which the free tier covers.
+    var geminiModel = "gemini-flash-latest"
     var useAppleIntelligence = true
     var autoRate = true
     var sendMailsToClaude = true
@@ -349,6 +350,7 @@ struct AppSettings: Codable, Hashable {
         claudeModel = c.value(.claudeModel, d.claudeModel)
         cloudProvider = c.value(.cloudProvider, d.cloudProvider)
         geminiModel = c.value(.geminiModel, d.geminiModel)
+        if geminiModel == "gemini-2.5-flash" { geminiModel = d.geminiModel }
         useAppleIntelligence = c.value(.useAppleIntelligence, d.useAppleIntelligence)
         autoRate = c.value(.autoRate, d.autoRate)
         sendMailsToClaude = c.value(.sendMailsToClaude, d.sendMailsToClaude)
