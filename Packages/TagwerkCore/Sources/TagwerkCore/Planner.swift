@@ -267,3 +267,30 @@ public enum Planner {
         return result
     }
 }
+/// Free time for learning before an exam.
+public enum StudySlots {
+    /// The first free stretch of `length` minutes on a day: on school days from 14:00 and half an hour after the last
+    /// entry that starts before 16:00, on weekends from 10:00, never past 20:00. `notBefore` (minutes) keeps it in the
+    /// future on the current day. Cancelled lessons, suggestions and holidays leave the time free.
+    public static func free(on day: String, entries: [PlannerEntry], notBefore: Int? = nil, length: Int = 60) -> ClosedRange<Int>? {
+        let busy: [ClosedRange<Int>] = entries.compactMap { e in
+            guard let s = e.start, !e.isOff, e.kind != .suggestion, e.kind != .holiday else { return nil }
+            return s...max(e.end ?? s + 60, s + 5)
+        }
+        let weekend = Planner.weekday(day) >= 6
+        let school = busy.filter { $0.lowerBound < 16 * 60 }.map(\.upperBound).max()
+        var from = weekend ? 10 * 60 : max(14 * 60, (school ?? 0) + 30)
+        if let notBefore { from = max(from, notBefore) }
+        func up(_ m: Int) -> Int { (m + 29) / 30 * 30 }
+        var start = up(from)
+        while start + length <= 20 * 60 {
+            let end = start + length
+            if let clash = busy.filter({ $0.lowerBound < end && start < $0.upperBound }).map(\.upperBound).max() {
+                start = up(clash + 15)
+            } else {
+                return start...end
+            }
+        }
+        return nil
+    }
+}

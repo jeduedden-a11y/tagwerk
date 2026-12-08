@@ -98,6 +98,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
     @ObservationIgnored private var session: CLBackgroundActivitySession?
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var recent: [(t: Date, d: Double)] = []
+    @ObservationIgnored private let live = RunLiveActivity()
 
     override init() {
         super.init()
@@ -136,6 +137,13 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
     }
 
+    /// Siri and Kurzbefehle: starts at once when the location is already allowed; otherwise the screen asks first.
+    func startFromShortcut() {
+        guard phase == .idle else { return }
+        prepare()
+        if authorization == .authorizedWhenInUse || authorization == .authorizedAlways { begin() }
+    }
+
     func begin() {
         guard authorization == .authorizedWhenInUse || authorization == .authorizedAlways else {
             lastError = "Ohne Standortfreigabe kann Tagwerk den Lauf nicht messen. Einstellungen > Datenschutz > Ortungsdienste > Tagwerk."
@@ -154,6 +162,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
         manager.startUpdatingLocation()
         phase = .running
         persist(force: true)
+        live.start(liveState())
     }
 
     /// Continue a recording that was interrupted (app terminated by the system).
@@ -169,6 +178,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
         session = CLBackgroundActivitySession()
         manager.startUpdatingLocation()
         phase = .running
+        live.start(liveState())
     }
 
     func pause() {
@@ -178,6 +188,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
         last = nil
         recent = []
         persist(force: true)
+        live.update(liveState(), force: true)
     }
 
     func resumeFromPause() {
@@ -186,6 +197,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
         pauseStart = nil
         phase = .running
         persist(force: true)
+        live.update(liveState(), force: true)
     }
 
     /// Stops and returns the result; the caller stores it.
@@ -196,11 +208,28 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
             return nil
         }
         let result = (date: DayKey.key(for: start), km: distance / 1000, seconds: Int(elapsed().rounded()), points: points)
+        live.end(liveState(.finished))
         stop()
         return result
     }
 
-    func discard() { stop() }
+    func discard() {
+        live.end(nil)
+        stop()
+    }
+
+    /// At launch: a Lock Screen activity left over from a run the system ended.
+    func endStaleActivities() {
+        live.endLeftovers()
+    }
+
+    /// What the Lock Screen shows; while running the clock start lets it count without updates.
+    private func liveState(_ forced: RunActivityAttributes.ContentState.Phase? = nil) -> RunActivityAttributes.ContentState {
+        let e = elapsed()
+        let p: RunActivityAttributes.ContentState.Phase = forced ?? (phase == .paused ? .paused : .running)
+        return RunActivityAttributes.ContentState(phase: p, km: distance / 1000, clockStart: Date().addingTimeInterval(-e),
+                                                  elapsed: e, pace: averagePace)
+    }
 
     private func stop() {
         manager.stopUpdatingLocation()
@@ -246,6 +275,7 @@ final class RunRecorder: NSObject, CLLocationManagerDelegate {
             recent.removeAll { loc.timestamp.timeIntervalSince($0.t) > 30 }
         }
         persist()
+        if phase == .running { live.update(liveState()) }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {

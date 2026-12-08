@@ -321,10 +321,10 @@ struct SuggestionsBanner: View {
                         .foregroundStyle(Color.accentColor)
                         .symbolRenderingMode(.hierarchical)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(open.count == 1 ? "1 Terminvorschlag aus deinen Mails" : "\(open.count) Terminvorschläge aus deinen Mails")
+                        Text(open.count == 1 ? "1 Terminvorschlag" : "\(open.count) Terminvorschläge")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
-                        Text(uncertain > 0 ? "\(uncertain) davon unsicher · wischen zum Sortieren" : "Wischen zum Sortieren")
+                        Text(uncertain > 0 ? "aus deinen Mails, \(uncertain) davon unsicher" : "aus deinen Mails")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -334,7 +334,7 @@ struct SuggestionsBanner: View {
                         .foregroundStyle(Color.accentColor)
                 }
                 .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)

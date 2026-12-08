@@ -56,9 +56,7 @@ struct RootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory {
-            SyncAccessory(showSettings: $showSettings)
-        }
+        .modifier(SyncAccessoryModifier(showSettings: $showSettings))
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
@@ -72,6 +70,10 @@ struct RootView: View {
         }
         .sheet(item: $store.runEntry) { r in
             RunEntrySheet(request: r)
+                .environment(store)
+        }
+        .sheet(item: $store.weightEntry) { r in
+            WeightEntrySheet(request: r)
                 .environment(store)
         }
         .fullScreenCover(isPresented: $store.showRecorder) {
@@ -136,6 +138,7 @@ struct RootView: View {
         }
         .task {
             store.scheduleNotifications()
+            store.recorder.endStaleActivities()
             if !store.isDemo, store.recorder.phase == .idle, let snap = RecordingSnapshot.load() { interrupted = snap }
             Task { await store.loadFoodDatabase() }
             await store.syncNow()
@@ -143,13 +146,24 @@ struct RootView: View {
         }
     }
 
-    /// A tap on the digest notification, or on its button for the suggestions, opens the matching sheet.
+    /// A tap on the digest notification, or on its button for the suggestions, opens the matching sheet;
+    /// the Wochenbilanz opens Verlauf, Siri and Kurzbefehle open Gewicht or the run recorder.
     private func attachNotificationRoutes() {
         let target = store
         NotificationRouter.shared.attach { route in
             switch route {
             case .digest: target.showDigest = true
             case .suggestions: target.showSuggestions = true
+            case .balance: target.requestedTab = .verlauf
+            case .weight:
+                target.fitnessPage = .gewicht
+                target.requestedTab = .fitness
+                target.weightEntry = WeightEntryRequest(date: target.today)
+            case .run:
+                target.fitnessPage = .laufen
+                target.requestedTab = .fitness
+                target.recorder.startFromShortcut()
+                target.showRecorder = true
             }
         }
     }
@@ -208,10 +222,54 @@ struct RootView: View {
     }
 }
 
-/// App-wide status above the tab bar: does the vault have everything?
+/// The sync status above the tab bar, only while it needs attention. When everything is in the vault the bar steps
+/// aside and "Stand vom PC" stays in Einstellungen. A retry keeps it on screen until the transfer has ended.
+struct SyncAccessoryModifier: ViewModifier {
+    @Environment(Store.self) private var store
+    @Binding var showSettings: Bool
+    @State private var shown = false
+
+    /// true: needs attention, false: all good, nil: a transfer is running, keep what is on screen.
+    private var wanted: Bool? {
+        if SyncAccessory.needsAttention(store) { return true }
+        if store.syncPhase == .sending || store.syncPhase == .receiving { return nil }
+        return false
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        Group {
+            if #available(iOS 26.2, *) {
+                content.tabViewBottomAccessory(isEnabled: shown) {
+                    SyncAccessory(showSettings: $showSettings)
+                }
+            } else {
+                // Before isEnabled, an empty accessory is how the bar goes away (iOS 26.0).
+                content.tabViewBottomAccessory {
+                    if shown { SyncAccessory(showSettings: $showSettings) }
+                }
+            }
+        }
+        .onChange(of: wanted, initial: true) { _, w in
+            guard let w, w != shown else { return }
+            withAnimation(.smooth) { shown = w }
+        }
+    }
+}
+
+/// App-wide status above the tab bar: what keeps the vault from having everything?
 struct SyncAccessory: View {
     @Environment(Store.self) private var store
     @Binding var showSettings: Bool
+
+    /// Not set up yet, a transfer failed, or everything waiting is held back for a newer plugin.
+    /// Changes on their way and entries Obsidian has not taken over yet are the normal flow, they need no bar.
+    static func needsAttention(_ store: Store) -> Bool {
+        if !(store.isConnected || store.isDemo) { return true }
+        if case .failed = store.syncPhase { return true }
+        let held = store.heldForPlugin
+        return held > 0 && held == store.state.outbox.count
+    }
 
     private var connected: Bool { store.isConnected || store.isDemo }
 
@@ -244,7 +302,7 @@ struct SyncAccessory: View {
             HStack(spacing: 10) {
                 Image(systemName: c.icon)
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(c.icon == "exclamationmark.triangle.fill" ? Color.orange : Color.accentColor)
+                    .foregroundStyle(iconColor(c.icon))
                     .symbolEffect(.pulse, isActive: busy)
                     .contentTransition(.symbolEffect(.replace))
                 VStack(alignment: .leading, spacing: 0) {
@@ -264,5 +322,14 @@ struct SyncAccessory: View {
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
         .accessibilityHint(connected ? "Jetzt synchronisieren" : "Öffnet die Einstellungen")
+    }
+
+    /// Red only for a failed transfer, orange for what waits on the PC, the accent for everything else.
+    private func iconColor(_ icon: String) -> Color {
+        switch icon {
+        case "exclamationmark.triangle.fill": return .overdue
+        case "puzzlepiece.extension": return .offTrack
+        default: return .accentColor
+        }
     }
 }

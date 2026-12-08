@@ -31,6 +31,11 @@ struct RunEntryRequest: Identifiable, Hashable {
     var date: String
 }
 
+struct WeightEntryRequest: Identifiable, Hashable {
+    var id = UUID()
+    var date: String
+}
+
 extension Store {
     // MARK: Derived
 
@@ -47,7 +52,43 @@ extension Store {
         guard let p = state.profile, let w = weight(on: key) ?? weight(on: today) else { return nil }
         let year = Int(key.prefix(4)) ?? 2026
         let r = runs(on: key).map { (km: $0.distanceKm, seconds: $0.seconds) }
-        return NutritionCalculator.targets(profile: p, weightKg: w, year: year, runs: r)
+        return NutritionCalculator.targets(profile: p, weightKg: w, year: year, runs: r, adjustKcal: kcalAdjust(on: key))
+    }
+
+    /// The calorie changes accepted after the weight trend, summed up to a day; earlier days keep their targets.
+    func kcalAdjust(on key: String) -> Double {
+        state.kcalAdjustments.reduce(0) { sum, change in change.key <= key ? sum + change.value : sum }
+    }
+
+    /// The day of the last accepted change, if any.
+    var lastKcalAdjustDay: String? { state.kcalAdjustments.keys.max() }
+
+    func acceptKcalAdjust(_ kcal: Double) {
+        let before = state.kcalAdjustments
+        withAnimation(.smooth) { state.kcalAdjustments[today, default: 0] += kcal }
+        scheduleSave()
+        offerUndo("Kalorienziel um \(NutritionFormat.kcal(abs(kcal))) kcal \(kcal > 0 ? "erhöht" : "gesenkt")") { [weak self] in
+            self?.state.kcalAdjustments = before
+            self?.scheduleSave()
+        }
+    }
+
+    func resetKcalAdjust() {
+        let total = kcalAdjust(on: today)
+        guard abs(total) > 0.5 else { return }
+        let before = state.kcalAdjustments
+        state.kcalAdjustments[today, default: 0] -= total
+        if abs(state.kcalAdjustments[today] ?? 0) < 0.5 { state.kcalAdjustments[today] = nil }
+        scheduleSave()
+        offerUndo("Anpassung zurückgesetzt") { [weak self] in
+            self?.state.kcalAdjustments = before
+            self?.scheduleSave()
+        }
+    }
+
+    func dismissKcalHint() {
+        withAnimation(.smooth) { state.kcalHintDismissed = today }
+        scheduleSave()
     }
 
     func foodDay(_ key: String) -> FoodDayState { state.food[key] ?? FoodDayState(date: key) }
@@ -210,7 +251,7 @@ extension Store {
     func targets(for key: String, profile: BodyProfile) -> NutritionTargets? {
         guard let w = weight(on: key) ?? weight(on: today) else { return nil }
         let r = runs(on: key).map { (km: $0.distanceKm, seconds: $0.seconds) }
-        return NutritionCalculator.targets(profile: profile, weightKg: w, year: Int(key.prefix(4)) ?? 2026, runs: r)
+        return NutritionCalculator.targets(profile: profile, weightKg: w, year: Int(key.prefix(4)) ?? 2026, runs: r, adjustKcal: kcalAdjust(on: key))
     }
 
     func profileSummary(_ t: NutritionTargets) -> String {

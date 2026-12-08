@@ -321,6 +321,9 @@ struct AppSettings: Codable, Hashable {
     var dailyReminder = true
     var dailyReminderMinutes = 21 * 60
     var taskReminderMinutes = 8 * 60
+    /// Sundays at `weeklyBalanceMinutes`: a notification with the week's Bilanz that opens Verlauf.
+    var weeklyBalance = false
+    var weeklyBalanceMinutes = 19 * 60
     var deviceSalt = TagwerkCrypto.randomBytes(16).base64EncodedString()
     var dismissedReminderPrompt = false
     var untis = UntisConfig()
@@ -330,6 +333,8 @@ struct AppSettings: Codable, Hashable {
     var digestAccounts: [UUID] = []
     /// Claude may summarize when Apple Intelligence is missing; sender, subject and the start of each mail then leave the phone.
     var digestUseClaude = false
+    /// Laufen: an optional weekly goal in kilometres, 0 = none.
+    var runWeeklyGoalKm = 0.0
 
     init() {}
 
@@ -349,6 +354,8 @@ struct AppSettings: Codable, Hashable {
         dailyReminder = c.value(.dailyReminder, d.dailyReminder)
         dailyReminderMinutes = c.value(.dailyReminderMinutes, d.dailyReminderMinutes)
         taskReminderMinutes = c.value(.taskReminderMinutes, d.taskReminderMinutes)
+        weeklyBalance = c.value(.weeklyBalance, d.weeklyBalance)
+        weeklyBalanceMinutes = c.value(.weeklyBalanceMinutes, d.weeklyBalanceMinutes)
         deviceSalt = c.value(.deviceSalt, d.deviceSalt)
         dismissedReminderPrompt = c.value(.dismissedReminderPrompt, false)
         untis = c.value(.untis, d.untis)
@@ -356,6 +363,7 @@ struct AppSettings: Codable, Hashable {
         digestMinutes = c.value(.digestMinutes, d.digestMinutes)
         digestAccounts = c.value(.digestAccounts, d.digestAccounts)
         digestUseClaude = c.value(.digestUseClaude, d.digestUseClaude)
+        runWeeklyGoalKm = c.value(.runWeeklyGoalKm, d.runWeeklyGoalKm)
     }
 }
 
@@ -402,6 +410,10 @@ struct AppState: Codable {
     var digestDeliveredGeneric = false
     /// Lowercased addresses whose mails no longer become appointment suggestions.
     var mutedSenders: [String] = []
+    /// Calorie changes accepted after the weight trend, by the day they start; only on this device.
+    var kcalAdjustments: [String: Double] = [:]
+    /// The day the calorie suggestion was put aside.
+    var kcalHintDismissed: String?
 
     init() {}
 
@@ -442,5 +454,7 @@ struct AppState: Codable {
         digestDeliveredAt = c.optional(.digestDeliveredAt)
         digestDeliveredGeneric = c.value(.digestDeliveredGeneric, false)
         mutedSenders = c.value(.mutedSenders, [])
+        kcalAdjustments = c.value(.kcalAdjustments, [:])
+        kcalHintDismissed = c.optional(.kcalHintDismissed)
     }
 }

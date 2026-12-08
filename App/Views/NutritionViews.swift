@@ -3,8 +3,9 @@ import TagwerkCore
 
 extension Color {
     static let food = Color(hex: "#EF9F27")
-    static let nutritionOK = Color(rgb: RGB(22, 163, 74))
-    static let nutritionHigh = Color(rgb: RGB(220, 38, 38))
+    /// The app's colour language: green when the target is met, orange when there is too much (not red: nothing failed).
+    static let nutritionOK = Color.onTrack
+    static let nutritionHigh = Color.offTrack
 
     static func nutrition(_ status: NutritionCheck.Status?) -> Color {
         switch status {
@@ -18,15 +19,16 @@ extension Color {
 
 // MARK: - Page
 
+/// Ernährung: the last seven days as rings like the week strip of the Bilanz; a tap on a ring shows that day in the
+/// card below, where adding sits too. Tolerances and the run surcharge are behind the info button.
 struct NutritionPage: View {
     @Environment(Store.self) private var store
 
     var body: some View {
         let key = store.selectedDay
-        DaySwitcher()
         if store.state.profile == nil { ProfilePromptCard() }
+        NutritionWeekCard()
         NutritionSummaryCard(dayKey: key)
-        QuickAddCard(dayKey: key)
         MealsCard(dayKey: key)
         if store.state.profile != nil {
             Button {
@@ -69,8 +71,223 @@ struct ProfilePromptCard: View {
     }
 }
 
-// MARK: - Summary
+// MARK: - Week
 
+/// Seven days as small rings: the ring is the day's calories against its target, the tick means the day was in the
+/// target. The arrows page back by weeks; a tap on a ring chooses the day shown below.
+struct NutritionWeekCard: View {
+    @Environment(Store.self) private var store
+    @State private var weeksBack = 0
+    @State private var showInfo = false
+
+    struct Day: Identifiable {
+        let key: String
+        /// Calories against the target; nil without entries or target.
+        let fraction: Double?
+        /// The food habit of the day; nil when nothing is known.
+        let met: Bool?
+        var id: String { key }
+    }
+
+    var body: some View {
+        let today = store.today
+        let end = DayKey.adding(-7 * weeksBack, to: today)
+        let days = (0..<7).reversed().map { day(DayKey.adding(-$0, to: end)) }
+        VStack(alignment: .leading, spacing: 14) {
+            CardHeader("Ernährung", systemImage: "fork.knife", insight: Self.insight(days, today: today)) {
+                Button {
+                    showInfo = true
+                } label: {
+                    Image(systemName: "info.circle")
+                }
+                .font(.title3)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Ziele und Spielraum")
+                .popover(isPresented: $showInfo) {
+                    NutritionTargetsInfo(dayKey: store.selectedDay)
+                        .presentationCompactAdaptation(.popover)
+                }
+            }
+            HStack(spacing: 2) {
+                arrow("chevron.left", "Vorige Woche") { page(weeksBack + 1) }
+                ForEach(days) { d in
+                    dayButton(d, today: today)
+                }
+                arrow("chevron.right", "Nächste Woche") { page(weeksBack - 1) }
+                    .disabled(weeksBack == 0)
+            }
+            .sensoryFeedback(.selection, trigger: store.selectedDay)
+        }
+        .card()
+        .onAppear {
+            weeksBack = max(0, DayKey.distance(from: store.selectedDay, to: today) ?? 0) / 7
+        }
+    }
+
+    private func day(_ key: String) -> Day {
+        let food = store.foodDay(key)
+        let has = !food.entries.isEmpty
+        let target = has ? store.targets(for: key)?.kcal : nil
+        var fraction = target.map { $0 > 0 ? food.totals.kcal / $0 : 0 }
+        var met = store.day(key).habits["food"]
+        if met == nil, has, target != nil { met = NutritionEvaluation.met(store.checks(for: key)) }
+        if fraction == nil, met == true { fraction = 1 }
+        return Day(key: key, fraction: fraction, met: met)
+    }
+
+    private func page(_ to: Int) {
+        let target = max(0, to)
+        withAnimation(.smooth) {
+            weeksBack = target
+            store.selectedDay = DayKey.adding(-7 * target, to: store.today)
+        }
+    }
+
+    private func arrow(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .frame(width: 22, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(label)
+    }
+
+    private func dayButton(_ d: Day, today: String) -> some View {
+        let selected = d.key == store.selectedDay
+        let isToday = d.key == today
+        return Button {
+            withAnimation(.smooth) { store.selectedDay = d.key }
+        } label: {
+            VStack(spacing: 5) {
+                Text(DayKey.weekdayShortName(d.key))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                FoodDayRing(fraction: d.fraction, met: d.met, missed: d.met == false && d.key < today)
+                    .frame(width: 34, height: 34)
+                Text(verbatim: "\(Int(d.key.suffix(2)) ?? 0)")
+                    .font(.caption.weight(isToday ? .bold : .regular))
+                    .monospacedDigit()
+                    .foregroundStyle(isToday ? Color.primary : Color.secondary)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity)
+            .background(selected ? Color.food.opacity(0.16) : Color.clear, in: .rect(cornerRadius: 14, style: .continuous))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(DayKey.longGerman(d.key))
+        .accessibilityValue(Self.spoken(d))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static func spoken(_ d: Day) -> String {
+        var parts: [String] = []
+        if let f = d.fraction { parts.append("\(Int((f * 100).rounded())) Prozent der Kalorien") }
+        switch d.met {
+        case true?: parts.append("im Ziel")
+        case false?: parts.append("nicht im Ziel")
+        case nil: if d.fraction == nil { parts.append("nichts eingetragen") }
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    /// "Seit Mittwoch 5 von 6 Tagen im Ziel, nur am Donnerstag nicht."
+    static func insight(_ days: [Day], today: String) -> String {
+        let current = days.last?.key == today
+        let past = days.filter { $0.key < today }
+        guard let first = past.first, let last = past.last, past.contains(where: { $0.met != nil }) else {
+            return current ? "Die Ringe füllen sich, sobald du einträgst; ein Haken heißt, der Tag war im Ziel."
+                           : "In dieser Woche ist nichts eingetragen."
+        }
+        let met = past.filter { $0.met == true }
+        let missed = past.filter { $0.met != true }
+        let span = current ? "Seit \(DayKey.weekdayName(first.key))"
+                           : "Vom \(RunSummary.dayMonth(first.key)) bis \(RunSummary.dayMonth(last.key))"
+        if missed.isEmpty { return "\(span) jeden Tag im Ziel." }
+        if met.isEmpty { return "\(span) an keinem Tag im Ziel." }
+        let tail = missed.count == 1 ? ", nur am \(DayKey.weekdayName(missed[0].key)) nicht." : "."
+        return "\(span) \(met.count) von \(past.count) Tagen im Ziel\(tail)"
+    }
+}
+
+/// A day of the week strip: calories as a ring, a tick when the day was in the target.
+struct FoodDayRing: View {
+    var fraction: Double?
+    var met: Bool?
+    /// A past day that was not in the target: the ring stays paler.
+    var missed: Bool
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.secondary.opacity(0.16), lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: min(1, fraction ?? 0))
+                .stroke(Color.food.opacity(missed ? 0.5 : 1), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            if met == true {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 12, weight: .heavy))
+                    .foregroundStyle(Color.onTrack)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(.smooth, value: fraction)
+        .animation(.spring(response: 0.3, dampingFraction: 0.6), value: met)
+        .accessibilityHidden(true)
+    }
+}
+
+/// What the rings and the tick mean, and the corridor of the chosen day.
+struct NutritionTargetsInfo: View {
+    @Environment(Store.self) private var store
+    var dayKey: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Ziele und Spielraum")
+                .font(.headline)
+            Text("Der Ring zeigt die Kalorien des Tages gegen sein Ziel. Den Haken gibt es, wenn alle Vorgaben im Spielraum liegen; ein Lauf erhöht das Ziel am selben Tag.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            if let t = store.targets(for: dayKey), let p = store.state.profile {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Self.lines(t, p), id: \.self) { line in
+                        Text(line)
+                            .font(.subheadline)
+                            .monospacedDigit()
+                    }
+                }
+            } else {
+                Text("Ohne Körperprofil und Gewicht gibt es keine Ziele.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(18)
+        .frame(width: 320)
+    }
+
+    static func lines(_ t: NutritionTargets, _ p: BodyProfile) -> [String] {
+        let tol = p.tolerance / 100
+        var parts = ["Kalorien \(NutritionFormat.kcal(t.kcal * (1 - tol)))–\(NutritionFormat.kcal(t.kcal * (1 + tol))) (Ziel \(NutritionFormat.kcal(t.kcal)), ±\(Int(p.tolerance)) %)"]
+        if p.checkProtein { parts.append("Protein ab \(Int((t.protein * (1 - tol)).rounded())) g") }
+        if p.checkFat { parts.append("Fett \(Int((t.fat * (1 - tol)).rounded()))–\(Int((t.fat * (1 + tol)).rounded())) g") }
+        if p.checkCarbs { parts.append("Kohlenhydrate \(Int((t.carbs * (1 - tol)).rounded()))–\(Int((t.carbs * (1 + tol)).rounded())) g") }
+        if p.checkFiber { parts.append("Ballaststoffe ab \(Int((t.fiber * (1 - tol)).rounded())) g") }
+        if t.runKcal > 1 { parts.append("inklusive \(NutritionFormat.kcal(t.runKcal)) kcal für den Lauf") }
+        if abs(t.adjustKcal) > 0.5 {
+            parts.append("inklusive \(t.adjustKcal > 0 ? "+" : "−")\(NutritionFormat.kcal(abs(t.adjustKcal))) kcal Anpassung an deinen Gewichtsverlauf")
+        }
+        return parts
+    }
+}
+
+// MARK: - Day
+
+/// The chosen day: ring and bars, one sentence on what the tick still needs, and adding.
 struct NutritionSummaryCard: View {
     @Environment(Store.self) private var store
     var dayKey: String
@@ -84,21 +301,26 @@ struct NutritionSummaryCard: View {
         let met = has && NutritionEvaluation.met(checks)
         let manual = store.day(dayKey).manualHabits.contains("food")
         let profile = store.state.profile
+        let past = dayKey < store.today
+        let tint: Color = met ? .onTrack : past ? .offTrack : .secondary
         VStack(alignment: .leading, spacing: 14) {
-            CardHeader("Tagesbilanz", systemImage: "chart.pie.fill") {
+            CardHeader(Self.title(dayKey, today: store.today), systemImage: "chart.pie.fill") {
                 if has, targets != nil {
-                    Label(met ? "Im Ziel" : "Noch offen", systemImage: met ? "checkmark.seal.fill" : "circle.dashed")
+                    Label(met ? "Im Ziel" : past ? "Nicht im Ziel" : "Noch offen",
+                          systemImage: met ? "checkmark.seal.fill" : past ? "xmark.circle" : "circle.dashed")
                         .font(.footnote.weight(.semibold))
-                        .foregroundStyle(met ? Color.nutritionOK : Color.secondary)
+                        .foregroundStyle(tint)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
-                        .background((met ? Color.nutritionOK : Color.secondary).opacity(0.14), in: .capsule)
+                        .background(tint.opacity(0.14), in: .capsule)
                         .contentTransition(.symbolEffect(.replace))
+                        .symbolEffect(.bounce, value: met)
                 }
             }
             HStack(alignment: .center, spacing: 18) {
                 KcalRing(value: totals.kcal, target: targets?.kcal, status: has ? checks.first?.status : nil)
-                    .frame(width: 118, height: 118)
+                    .frame(width: 112, height: 112)
+                    .goalReached(met, id: dayKey)
                 VStack(alignment: .leading, spacing: 10) {
                     MacroBar(label: "Protein", value: totals.protein, target: targets?.protein, status: status(.protein, checks, has),
                              checked: profile?.checkProtein ?? true)
@@ -111,15 +333,8 @@ struct NutritionSummaryCard: View {
                     }
                 }
             }
-            Text(statusLine(has: has, met: met, checks: checks, targets: targets))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            if let t = targets, let p = profile {
-                Text(footnote(t, p))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
+            Paragraph(text: statusLine(has: has, met: met, checks: checks, targets: targets))
+            FoodAddRow(dayKey: dayKey)
             if manual && has {
                 Button("Ernährung wieder nach den Zielen abhaken") { store.resumeAutoFood(dayKey) }
                     .font(.footnote)
@@ -138,21 +353,42 @@ struct NutritionSummaryCard: View {
     private func statusLine(has: Bool, met: Bool, checks: [NutritionCheck], targets: NutritionTargets?) -> String {
         if store.state.profile == nil { return "Ohne Körperprofil gibt es keine Ziele, eingetragen wird trotzdem." }
         if targets == nil { return "Für die Ziele fehlt noch dein Gewicht: unter Gewicht oder im Körperprofil eintragen." }
-        if !has { return "Noch nichts eingetragen. Scannen geht am schnellsten." }
+        if !has { return dayKey == store.today ? "Noch nichts eingetragen. Scannen geht am schnellsten." : "An diesem Tag ist nichts eingetragen." }
         if met { return "Alle Vorgaben erfüllt, Ernährung ist abgehakt." }
-        // statusText counts to the tolerance bound, not to the target shown in the ring and bars.
-        return "Für den Haken: " + checks.filter { $0.status != .ok }.prefix(3).map { "\($0.label) \($0.statusText)" }.joined(separator: " · ")
+        return Self.sentence(checks, past: dayKey < store.today)
     }
 
-    private func footnote(_ t: NutritionTargets, _ p: BodyProfile) -> String {
-        let tol = p.tolerance / 100
-        var parts = ["Ziel \(NutritionFormat.kcal(t.kcal)) kcal ±\(Int(p.tolerance)) % (\(NutritionFormat.kcal(t.kcal * (1 - tol)))–\(NutritionFormat.kcal(t.kcal * (1 + tol))))"]
-        if p.checkProtein { parts.append("Protein ab \(Int((t.protein * (1 - tol)).rounded())) g") }
-        if p.checkFat { parts.append("Fett \(Int((t.fat * (1 - tol)).rounded()))–\(Int((t.fat * (1 + tol)).rounded())) g") }
-        if p.checkCarbs { parts.append("Kohlenhydrate \(Int((t.carbs * (1 - tol)).rounded()))–\(Int((t.carbs * (1 + tol)).rounded())) g") }
-        if p.checkFiber { parts.append("Ballaststoffe ab \(Int((t.fiber * (1 - tol)).rounded())) g") }
-        if t.runKcal > 1 { parts.append("inkl. \(NutritionFormat.kcal(t.runKcal)) kcal für den Lauf") }
-        return parts.joined(separator: " · ")
+    /// "Heute", "Gestern", "Mo., 7. Dezember"
+    static func title(_ key: String, today: String) -> String {
+        if key == today { return "Heute" }
+        if key == DayKey.adding(-1, to: today) { return "Gestern" }
+        return Format.dayTitle(key)
+    }
+
+    /// One sentence: what the tick still needs, and what is over. Counts to the edge of the corridor like statusText.
+    static func sentence(_ checks: [NutritionCheck], past: Bool = false) -> String {
+        let lows = checks.filter { $0.status == .low }.map { amount($0, max(0, $0.lower - $0.value)) }
+        let highs = checks.filter { $0.status == .high }.map { amount($0, max(0, $0.value - ($0.upper ?? $0.value))) }
+        switch (lows.isEmpty, highs.isEmpty, past) {
+        case (false, true, false): return "Noch \(list(lows)) bis zum Haken."
+        case (true, false, false): return "\(list(highs)) zu viel für den Haken."
+        case (false, false, false): return "Noch \(list(lows)) bis zum Haken, aber \(list(highs)) zu viel."
+        case (false, true, true): return "Für den Haken fehlten \(list(lows))."
+        case (true, false, true): return "Für den Haken waren \(list(highs)) zu viel."
+        case (false, false, true): return "Für den Haken fehlten \(list(lows)), und \(list(highs)) waren zu viel."
+        case (true, true, _): return "Alle Vorgaben erfüllt, Ernährung ist abgehakt."
+        }
+    }
+
+    /// "1.565 kcal", "8 g Protein"
+    static func amount(_ c: NutritionCheck, _ v: Double) -> String {
+        c.kind == .kcal ? "\(NutritionFormat.kcal(v)) kcal" : "\(NutritionFormat.grams(v)) g \(c.label)"
+    }
+
+    /// "a", "a und b", "a, b und c"
+    static func list(_ items: [String]) -> String {
+        guard let last = items.last, items.count > 1 else { return items.first ?? "" }
+        return items.dropLast().joined(separator: ", ") + " und " + last
     }
 }
 
@@ -247,21 +483,29 @@ struct MacroBar: View {
 
 // MARK: - Adding
 
-struct QuickAddCard: View {
+/// Scanning first, the other ways as round buttons, then what was eaten lately with its usual amount.
+struct FoodAddRow: View {
     @Environment(Store.self) private var store
     var dayKey: String
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 4)
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionLabel(title: "Eintragen", systemImage: "plus.circle.fill")
-            LazyVGrid(columns: columns, spacing: 10) {
-                tile("Scannen", "barcode.viewfinder", .scan)
-                tile("Suchen", "magnifyingglass", .search)
-                tile("Foto", "camera.fill", .photo)
-                tile("Text", "text.bubble.fill", .describe)
+            HStack(spacing: 10) {
+                Button {
+                    open(.scan)
+                } label: {
+                    Label("Scannen", systemImage: "barcode.viewfinder")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(Color(white: 0.1))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color.food)
+                round("Suchen", "magnifyingglass", .search)
+                round("Foto", "camera.fill", .photo)
+                round("Beschreiben", "text.bubble.fill", .describe)
             }
+            .controlSize(.large)
             let recent = store.recentFoods.prefix(14)
             if !recent.isEmpty {
                 Text("Zuletzt gegessen")
@@ -299,28 +543,23 @@ struct QuickAddCard: View {
             .font(.subheadline)
             .buttonStyle(.borderless)
         }
-        .card()
     }
 
-    private func tile(_ title: String, _ symbol: String, _ mode: FoodCapture.Mode) -> some View {
+    private func open(_ mode: FoodCapture.Mode) {
+        store.capture = FoodCapture(mode: mode, day: dayKey)
+    }
+
+    private func round(_ title: String, _ symbol: String, _ mode: FoodCapture.Mode) -> some View {
         Button {
-            store.capture = FoodCapture(mode: mode, day: dayKey)
+            open(mode)
         } label: {
-            VStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(Color.food)
-                    .frame(height: 24)
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity, minHeight: 68)
-            .background(Color.food.opacity(0.12), in: .rect(cornerRadius: 18, style: .continuous))
+            Image(systemName: symbol)
+                .font(.body.weight(.semibold))
+                .frame(width: 22, height: 22)
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.circle)
+        .tint(Color.food)
         .accessibilityLabel(title)
     }
 }
@@ -598,12 +837,17 @@ struct BodyProfileSheet: View {
                 }
 
                 if let w = weight ?? store.weight(on: store.today) {
-                    let t = NutritionCalculator.targets(profile: edited, weightKg: w, year: Int(store.today.prefix(4)) ?? 2026)
+                    let t = NutritionCalculator.targets(profile: edited, weightKg: w, year: Int(store.today.prefix(4)) ?? 2026,
+                                                        adjustKcal: store.kcalAdjust(on: store.today))
                     Section {
                         LabeledContent("Grundumsatz", value: "\(NutritionFormat.kcal(t.bmr)) kcal")
                         LabeledContent("Gesamtbedarf", value: "\(NutritionFormat.kcal(t.tdee)) kcal")
                         if abs(t.goalKcal) > 0.5 {
                             LabeledContent(t.goalKcal > 0 ? "Überschuss" : "Defizit", value: "\(t.goalKcal > 0 ? "+" : "−")\(NutritionFormat.kcal(abs(t.goalKcal))) kcal")
+                        }
+                        if abs(t.adjustKcal) > 0.5 {
+                            LabeledContent("Anpassung an deinen Verlauf", value: "\(t.adjustKcal > 0 ? "+" : "−")\(NutritionFormat.kcal(abs(t.adjustKcal))) kcal")
+                            Button("Anpassung zurücksetzen", role: .destructive) { store.resetKcalAdjust() }
                         }
                         LabeledContent("Tagesziel", value: "\(NutritionFormat.kcal(t.kcal)) kcal")
                         LabeledContent("Protein", value: "\(Int(t.protein.rounded())) g")

@@ -354,3 +354,79 @@ struct ToastView: View {
         .transition(.move(edge: edge).combined(with: .opacity))
     }
 }
+
+/// One colour language for states across the app: green means on track, orange a deviation worth a look,
+/// red only what is overdue or failed. System colours, so they follow dark mode and increased contrast.
+extension Color {
+    static let onTrack = Color.green
+    static let offTrack = Color.orange
+    static let overdue = Color.red
+}
+
+/// One figure in a row of figures: what it is, the value and a short detail.
+struct StatColumn: View {
+    var title: String
+    var value: String
+    var detail: String? = nil
+    var tint: Color = .primary
+    /// A change in the detail line, coloured by the goal (green towards it, orange away).
+    var detailTint: Color = .secondary
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.title3.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let detail {
+                Text(detail)
+                    .font(detailTint == Color.secondary ? Font.caption2 : Font.caption2.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(detailTint)
+                    .lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The moment a goal is reached: a short bounce and the success haptic, each time it turns true on the same day.
+/// Switching to a day that was already done stays quiet; with Reduce Motion only the haptic remains.
+struct GoalReachedEffect: ViewModifier {
+    var reached: Bool
+    var id: String
+    @State private var bursts = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    struct Key: Equatable {
+        var id: String
+        var reached: Bool
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .phaseAnimator(reduceMotion ? [1.0] : [1.0, 1.08, 1.0], trigger: bursts) { view, scale in
+                view.scaleEffect(scale)
+            } animation: { _ in
+                .spring(response: 0.28, dampingFraction: 0.55)
+            }
+            .onChange(of: Key(id: id, reached: reached)) { old, new in
+                if old.id == new.id, new.reached, !old.reached { bursts += 1 }
+            }
+            .sensoryFeedback(.success, trigger: bursts)
+    }
+}
+
+extension View {
+    func goalReached(_ reached: Bool, id: String = "") -> some View {
+        modifier(GoalReachedEffect(reached: reached, id: id))
+    }
+}

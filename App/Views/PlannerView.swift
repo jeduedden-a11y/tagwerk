@@ -89,6 +89,16 @@ enum PlannerStyle {
     }
 
     static let weekdayShort = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"]
+
+    /// "heute", "morgen", "in 9 Tagen"
+    static func countdown(to date: String, today: String) -> String {
+        let days = DayKey.distance(from: today, to: date) ?? 0
+        switch days {
+        case ...0: return "heute"
+        case 1: return "morgen"
+        default: return "in \(days) Tagen"
+        }
+    }
 }
 
 struct PlannerView: View {
@@ -283,7 +293,7 @@ struct PlannerDayButton: View {
                     .foregroundStyle(selected ? Color.white : isToday ? Color.accentColor : Color.primary)
                 HStack(spacing: 3) {
                     Circle().fill(exam ? Color(hex: "#E5484D") : Color.clear).frame(width: 5, height: 5)
-                    Circle().fill(off ? Color.orange : Color.clear).frame(width: 5, height: 5)
+                    Circle().fill(off ? Color.offTrack : Color.clear).frame(width: 5, height: 5)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -311,6 +321,11 @@ struct PlannerDayView: View {
         let hours = PlannerStyle.hours(timed)
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
+                if day == store.today {
+                    PlannerNowCard(entries: entries, onSelect: onSelect)
+                        .padding(.top, 6)
+                }
+                PlannerStudyCard(day: day, entries: entries)
                 Text(PlannerStyle.dayFormat.string(from: DayKey.date(day) ?? Date()))
                     .font(.title3.weight(.bold))
                     .padding(.top, 6)
@@ -546,7 +561,7 @@ struct PlannerBlock: View {
             if entry.kind == .suggestion || entry.mark == .changed {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: entry.kind == .suggestion ? [4, 3] : []))
-                    .foregroundStyle(entry.kind == .suggestion ? tint : Color.orange)
+                    .foregroundStyle(entry.kind == .suggestion ? tint : Color.offTrack)
             }
         }
         .foregroundStyle(off ? Color.secondary : Color.primary)

@@ -37,8 +37,10 @@ enum DemoData {
         s.days[today] = t
 
         func task(_ title: String, _ dateOffset: Int?, _ wichtig: Bool, _ done: Bool = false) -> TaskItem {
-            TaskItem(id: UUID().uuidString, taskId: nil, path: "01 Leben/Tasks/\(title).md", title: title, created: DayKey.adding(-10, to: today),
-                     date: dateOffset.map { DayKey.adding($0, to: today) }, completed: done, wichtig: wichtig, notes: nil)
+            var t = TaskItem(id: UUID().uuidString, taskId: nil, path: "01 Leben/Tasks/\(title).md", title: title, created: DayKey.adding(-10, to: today),
+                             date: dateOffset.map { DayKey.adding($0, to: today) }, completed: done, wichtig: wichtig, notes: nil)
+            if done { t.completedOn = DayKey.adding(-1, to: today) }
+            return t
         }
         s.tasks = [
             task("Reise bezahlen", 2, true),
@@ -104,6 +106,25 @@ enum DemoData {
             peanut.entry(grams: 30, meal: .snack, time: "16:40", id: "demo-f6"),
         ]
         s.food[today] = food
+        // The six days before today, so the week rings of Ernährung have a week to show: the same meals plus a dinner,
+        // scaled to a share of each day's target (Thursday, the day with the 8 km run, stays below it).
+        let plan: [(FoodItem, Double, Meal, String)] = [
+            (oats, 90, .breakfast, "07:20"), (skyr, 250, .breakfast, "07:20"), (banana, 120, .snack, "10:15"),
+            (chicken, 180, .lunch, "13:05"), (rice, 250, .lunch, "13:05"), (peanut, 30, .snack, "16:40"),
+            (chicken, 150, .dinner, "19:10"), (rice, 300, .dinner, "19:10"),
+        ]
+        let planKcal = plan.reduce(0.0) { $0 + $1.0.per100.kcal * $1.1 / 100 }
+        for (back, share) in [0.99, 1.06, 0.95, 1.02, 0.78, 0.97].enumerated() {
+            let key = DayKey.adding(-(back + 1), to: today)
+            let dayRuns = s.runs.filter { $0.date == key }.map { (km: $0.distanceKm, seconds: $0.seconds) }
+            let goal = NutritionCalculator.targets(profile: profile, weightKg: 71.6, year: Int(key.prefix(4)) ?? 2026, runs: dayRuns).kcal
+            let f = goal * share / planKcal
+            var past = FoodDayState(date: key)
+            past.entries = plan.enumerated().map { i, p in
+                p.0.entry(grams: (p.1 * f / 5).rounded() * 5, meal: p.2, time: p.3, id: "demo-f\(back + 1)-\(i)")
+            }
+            s.food[key] = past
+        }
         s.foodLibrary = [oats, skyr, banana, chicken, rice, peanut].enumerated().map { i, item in
             LibraryItem(item: item, uses: 6 - i, lastUsed: now.addingTimeInterval(Double(-i) * 3600), lastGrams: food.entries[i].grams)
         }

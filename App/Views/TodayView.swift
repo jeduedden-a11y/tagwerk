@@ -417,6 +417,8 @@ struct HabitTile: View {
                         .fixedSize()
                         .contentTransition(.numericText())
                 }
+                // The tick that completes the week: the capsules bounce once, with the success haptic.
+                .goalReached(week >= target, id: dayKey)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -436,7 +438,7 @@ struct HabitTile: View {
             .animation(.smooth(duration: 0.25), value: done)
         }
         .buttonStyle(PressableStyle())
-        .sensoryFeedback(.impact(weight: .light), trigger: done)
+        .sensoryFeedback(trigger: done) { _, new in new && week == target ? nil : .impact(weight: .light) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(habit.label)
         .accessibilityValue([done ? "erledigt" : "offen", fromAI && done ? "von der KI erkannt" : nil,

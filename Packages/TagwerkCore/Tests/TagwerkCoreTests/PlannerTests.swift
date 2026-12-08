@@ -182,6 +182,21 @@ final class PlannerBuilderTests: XCTestCase {
         XCTAssertEqual(e.first { $0.kind == .uni }!.mark, .cancelledByMe)
     }
 
+    func testStudySlots() {
+        // Wednesday with English, Mathematics replaced by the lecture, Physics cancelled and the Chemistry exam until 15:15.
+        let busy = Planner.entries(on: "2026-11-04", periods: lessons, appointments: [lecture], suggestions: [], overrides: [:], holidays: [])
+        XCTAssertEqual(StudySlots.free(on: "2026-11-04", entries: busy), 960...1020)
+        // Only the morning lessons: from 14:00, or from the next half hour when it is later already.
+        let morning = Planner.entries(on: "2026-11-04", periods: Array(lessons.prefix(3)), appointments: [], suggestions: [], overrides: [:], holidays: [])
+        XCTAssertEqual(StudySlots.free(on: "2026-11-04", entries: morning), 840...900)
+        XCTAssertEqual(StudySlots.free(on: "2026-11-04", entries: morning, notBefore: 905), 930...990)
+        // Saturday: from 10:00; an appointment until 19:30 leaves no hour before 20:00.
+        XCTAssertEqual(StudySlots.free(on: "2026-11-07", entries: []), 600...660)
+        let party = PlannerAppointment(id: "p", title: "Ausflug", date: "2026-11-07", startTime: "10:00", endTime: "19:30", allDay: false)
+        let full = Planner.entries(on: "2026-11-07", periods: [], appointments: [party], suggestions: [], overrides: [:], holidays: [])
+        XCTAssertNil(StudySlots.free(on: "2026-11-07", entries: full))
+    }
+
     func testHolidaysAndColumns() {
         let e = Planner.entries(on: "2026-12-22", periods: [], appointments: [], suggestions: [], overrides: [:],
                                 holidays: [UntisHoliday(name: "Weihnachtsferien", start: "2026-12-21", end: "2027-01-09")])

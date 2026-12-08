@@ -26,7 +26,10 @@ enum Notifier {
         return c
     }
 
-    static func reschedule(state: AppState, overdue: Int) async {
+    static let weeklyID = "tw.weekly"
+
+    /// `weekly`: the Bilanz so far, when the app plans on the Sunday itself; other Sundays get a general line.
+    static func reschedule(state: AppState, overdue: Int, weekly: String? = nil) async {
         let center = UNUserNotificationCenter.current()
         guard await isAuthorized() else { return }
         let pending = await center.pendingNotificationRequests()
@@ -49,6 +52,25 @@ enum Notifier {
                 content.sound = .default
                 content.threadIdentifier = "tagwerk.daily"
                 requests.append(UNNotificationRequest(identifier: "tw.daily.\(key)", content: content,
+                                                      trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            }
+        }
+
+        if state.settings.weeklyBalance {
+            for offset in 0..<28 {
+                let key = DayKey.adding(offset, to: today)
+                guard Planner.weekday(key) == 7,
+                      let comps = components(day: key, minutes: state.settings.weeklyBalanceMinutes),
+                      let fire = Calendar.current.date(from: comps), fire > now else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = "Wochenbilanz"
+                if offset == 0, let weekly {
+                    content.body = weekly
+                } else {
+                    content.body = "Wie lief die Woche? Die Bilanz zeigt, welche Gewohnheiten getragen haben und wo es gehakt hat."
+                }
+                content.threadIdentifier = "tagwerk.weekly"
+                requests.append(UNNotificationRequest(identifier: "\(weeklyID).\(key)", content: content,
                                                       trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
             }
         }
@@ -172,14 +194,15 @@ extension Notifier {
     }
 }
 
-/// Taps on notifications: the digest opens its sheet, its second button the suggestions.
+/// Ways into the app from outside: taps on notifications (the digest opens its sheet, its second button the suggestions,
+/// the Wochenbilanz the Verlauf) and Siri or Kurzbefehle (AppShortcuts.swift).
 /// Set as the delegate in the app's init, so a tap that launches the app is not lost; the route waits until the UI attaches.
 @MainActor
 final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationRouter()
 
     enum Route {
-        case digest, suggestions
+        case digest, suggestions, balance, weight, run
     }
 
     private var pending: Route?
@@ -197,6 +220,11 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         if let handler { handler(r) } else { pending = r }
     }
 
+    /// Siri and Kurzbefehle take the same way in as a tap on a notification.
+    func open(_ r: Route) {
+        route(r)
+    }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let id = response.notification.request.identifier
@@ -206,6 +234,8 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
             r = .suggestions
         } else if id.hasPrefix(Notifier.digestID) && action != UNNotificationDismissActionIdentifier {
             r = .digest
+        } else if id.hasPrefix(Notifier.weeklyID) && action != UNNotificationDismissActionIdentifier {
+            r = .balance
         } else {
             r = nil
         }

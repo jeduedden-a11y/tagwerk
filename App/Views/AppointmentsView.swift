@@ -107,7 +107,7 @@ struct DateBadge: View {
         VStack(spacing: 0) {
             Text(d?.formatted(.dateTime.month(.abbreviated).locale(germanLocale)).uppercased() ?? "")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(.red)
+                .foregroundStyle(.tint)
             Text("\(Int(date.suffix(2)) ?? 0)")
                 .font(.system(.title2, design: .rounded).weight(.semibold))
                 .monospacedDigit()

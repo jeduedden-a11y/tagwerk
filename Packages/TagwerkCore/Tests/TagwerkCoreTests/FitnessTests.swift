@@ -206,6 +206,27 @@ final class NutritionTests: XCTestCase {
         XCTAssertEqual(NutritionCalculator.targets(profile: p, weightKg: 75, year: 2026, runs: [(km: 10, seconds: 3300)]).runKcal, 0)
     }
 
+    func testAdjustmentFollowsTheWeightTrend() {
+        var p = profile()
+        p.targetWeight = 80
+        let base = NutritionCalculator.targets(profile: p, weightKg: 75, year: 2026)
+        let more = NutritionCalculator.targets(profile: p, weightKg: 75, year: 2026, adjustKcal: 200)
+        XCTAssertEqual(more.kcal, base.kcal + 200, accuracy: 1e-9)
+        XCTAssertEqual(more.adjustKcal, 200)
+        XCTAssertEqual(base.adjustKcal, 0)
+
+        // Gaining 0,25 kg a week is planned, the mean barely moves: about 212 kcal, rounded to 200.
+        XCTAssertEqual(NutritionCalculator.adjustment(observed: 0.057, planned: 0.25), 200)
+        // Close enough to the plan: nothing to change.
+        XCTAssertNil(NutritionCalculator.adjustment(observed: 0.2, planned: 0.25))
+        XCTAssertNil(NutritionCalculator.adjustment(observed: 0.45, planned: 0.25))
+        // Losing too slowly asks for less, gaining far too fast as well; never more than 500.
+        XCTAssertEqual(NutritionCalculator.adjustment(observed: -0.1, planned: -0.5), -450)
+        XCTAssertEqual(NutritionCalculator.adjustment(observed: 0.8, planned: 0.25), -500)
+        // Below 100 kcal it is not worth a suggestion.
+        XCTAssertNil(NutritionCalculator.adjustment(observed: 0.0, planned: 0.05))
+    }
+
     func testDailyCheck() {
         let p = profile()
         let t = NutritionTargets(kcal: 3000, protein: 135, fat: 90, carbs: 400, fiber: 30, bmr: 1800, tdee: 2800, runKcal: 0, goalKcal: 200,

@@ -95,6 +95,8 @@ if [ "$DEVICE" = "ipad" ]; then
     shot "$IPAD" "ipad-$appearance-notizen" -TWTab notizen
     shot "$IPAD" "ipad-$appearance-notiz" -TWTab notizen -TWNote "Mathematik/Analysis/Ableitung.md"
     shot "$IPAD" "ipad-$appearance-verlauf" -TWTab verlauf
+    # Regular width: the three overview tiles above the page instead of the segmented control.
+    shot "$IPAD" "ipad-$appearance-fitness" -TWTab fitness -TWFitness gewicht
   done
   echo "screenshots done in $((SECONDS - START)) s"
   exit 0

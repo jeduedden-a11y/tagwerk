@@ -12,7 +12,10 @@ struct TagwerkApp: App {
         // Launch arguments become UserDefaults: -TWDemo YES -TWTab termine -TWSheet resuemee
         let defaults = UserDefaults.standard
         let tabArg = defaults.string(forKey: "TWTab") ?? ""
-        _store = State(initialValue: Store(demo: defaults.bool(forKey: "TWDemo")))
+        let store = Store(demo: defaults.bool(forKey: "TWDemo"))
+        _store = State(initialValue: store)
+        // Siri and Kurzbefehle (AppShortcuts.swift) read the planner and route through this store.
+        Store.current = store
         initialTab = AppTab(rawValue: tabArg) ?? (tabArg == "termine" ? .planer : .heute)
         openSettings = tabArg == "einstellungen"
         openSheet = defaults.string(forKey: "TWSheet") ?? ""

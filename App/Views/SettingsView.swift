@@ -18,6 +18,7 @@ struct SettingsView: View {
     @State private var testing = false
     @State private var calendars: [EKCalendar] = []
     @State private var loaded = false
+    @State private var notificationsDenied = false
 
     var body: some View {
         NavigationStack {
@@ -31,6 +32,7 @@ struct SettingsView: View {
                 notesSection
                 calendarSection
                 notificationSection
+                shortcutsSection
                 Section {
                     TextField("Vorname", text: $draft.userName)
                         .textContentType(.givenName)
@@ -124,7 +126,7 @@ struct SettingsView: View {
             LabeledContent("Stand vom PC", value: Format.relative(Format.iso(store.state.lastIngestAt) ?? Format.iso(store.state.lastSnapshotAt)))
             LabeledContent("Noch nicht im Vault", value: "\(store.state.outbox.count + store.awaitingVault)")
             if let error = store.state.lastSyncError {
-                Text(error).font(.footnote).foregroundStyle(.orange)
+                Text(error).font(.footnote).foregroundStyle(Color.overdue)
             }
         } header: {
             Text("Vault-Verbindung")
@@ -295,7 +297,7 @@ struct SettingsView: View {
             if let untisResult {
                 Text(untisResult)
                     .font(.footnote)
-                    .foregroundStyle(untisResult.hasPrefix("Verbunden") ? Color.green : Color.orange)
+                    .foregroundStyle(untisResult.hasPrefix("Verbunden") ? Color.onTrack : Color.offTrack)
             }
         } header: {
             Text("WebUntis")
@@ -366,12 +368,44 @@ struct SettingsView: View {
                 DatePicker("Uhrzeit", selection: minutesBinding(\.dailyReminderMinutes), displayedComponents: .hourAndMinute)
             }
             DatePicker("Fällige Aufgaben um", selection: minutesBinding(\.taskReminderMinutes), displayedComponents: .hourAndMinute)
+            Toggle("Sonntags die Wochenbilanz", isOn: $draft.weeklyBalance)
+                .onChange(of: draft.weeklyBalance) { _, on in
+                    guard on else {
+                        notificationsDenied = false
+                        return
+                    }
+                    Task { notificationsDenied = !(await Notifier.requestAuthorization()) }
+                }
+            if draft.weeklyBalance {
+                DatePicker("Sonntags um", selection: minutesBinding(\.weeklyBalanceMinutes), displayedComponents: .hourAndMinute)
+            }
+            if notificationsDenied {
+                Text("Mitteilungen sind für Tagwerk ausgeschaltet. Einschalten unter Einstellungen > Mitteilungen > Tagwerk.")
+                    .font(.footnote)
+                    .foregroundStyle(Color.offTrack)
+            }
         } header: {
             Text("Mitteilungen")
         } footer: {
-            Text("Die abendliche Erinnerung entfällt, sobald der Tag Einträge hat. Das App-Symbol zeigt die Zahl überfälliger Aufgaben.")
+            Text("Die abendliche Erinnerung entfällt, sobald der Tag Einträge hat. Die Wochenbilanz nennt am Sonntag den Stand der Woche und öffnet beim Tippen den Verlauf. Das App-Symbol zeigt die Zahl überfälliger Aufgaben.")
         }
         .environment(\.locale, germanLocale)
+    }
+
+    /// The three App Shortcuts work without setup; this only says they exist and how to reach them without speaking.
+    private var shortcutsSection: some View {
+        Section {
+            ShortcutPhraseRow(phrase: "Tagwerk Gewicht eintragen", systemImage: "scalemass.fill")
+            ShortcutPhraseRow(phrase: "Tagwerk Lauf starten", systemImage: "figure.run")
+            ShortcutPhraseRow(phrase: "Tagwerk was kommt als Nächstes", systemImage: "calendar.badge.clock")
+            if let url = URL(string: "shortcuts://") {
+                Link("Kurzbefehle öffnen", destination: url)
+            }
+        } header: {
+            Text("Siri und Kurzbefehle")
+        } footer: {
+            Text("Sag es Siri oder tippe es in der Suche. Ohne Sprechen geht es über die Rückseite: Einstellungen > Bedienungshilfen > Tippen > Auf Rückseite tippen, dort Doppeltippen zum Beispiel „Gewicht eintragen“ zuweisen.")
+        }
     }
 
     private func minutesBinding(_ path: WritableKeyPath<AppSettings, Int>) -> Binding<Date> {
@@ -472,5 +506,21 @@ struct MailAccountEditor: View {
         .onDisappear {
             if !password.isEmpty { store.keychain.set(password, for: SecretKey.mailPassword(account.id)) }
         }
+    }
+}
+
+/// One phrase Siri knows, as it is said.
+private struct ShortcutPhraseRow: View {
+    let phrase: String
+    let systemImage: String
+
+    var body: some View {
+        Label {
+            Text("„\(phrase)“")
+        } icon: {
+            Image(systemName: systemImage)
+                .foregroundStyle(.tint)
+        }
+        .accessibilityLabel("Sag: \(phrase)")
     }
 }

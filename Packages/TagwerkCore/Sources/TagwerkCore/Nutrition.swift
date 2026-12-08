@@ -404,9 +404,11 @@ public struct NutritionTargets: Codable, Hashable, Sendable {
     public var weightKg: Double
     /// True when a safety limit cut the surplus or deficit.
     public var limited: Bool
+    /// The change the user accepted after the weight trend, kcal per day (positive means more).
+    public var adjustKcal: Double
 
     public init(kcal: Double, protein: Double, fat: Double, carbs: Double, fiber: Double, bmr: Double, tdee: Double, runKcal: Double,
-                goalKcal: Double, formula: String, weightKg: Double, limited: Bool) {
+                goalKcal: Double, formula: String, weightKg: Double, limited: Bool, adjustKcal: Double = 0) {
         self.kcal = kcal
         self.protein = protein
         self.fat = fat
@@ -419,6 +421,7 @@ public struct NutritionTargets: Codable, Hashable, Sendable {
         self.formula = formula
         self.weightKg = weightKg
         self.limited = limited
+        self.adjustKcal = adjustKcal
     }
 }
 
@@ -437,7 +440,9 @@ public enum NutritionCalculator {
         return (base + (profile.sex == .male ? 5 : -161), "Mifflin-St Jeor")
     }
 
-    public static func targets(profile: BodyProfile, weightKg: Double, year: Int, runs: [(km: Double, seconds: Int)] = []) -> NutritionTargets {
+    /// `adjustKcal` is a change the user accepted after the weight trend; it corrects the estimate of the daily need.
+    public static func targets(profile: BodyProfile, weightKg: Double, year: Int, runs: [(km: Double, seconds: Int)] = [],
+                               adjustKcal: Double = 0) -> NutritionTargets {
         let w = min(300, max(30, weightKg))
         let (bmr, formula) = bmr(profile: profile, weightKg: w, year: year)
         let pal = profile.activity.pal
@@ -455,7 +460,7 @@ public enum NutritionCalculator {
             if goal > upper { goal = upper; limited = true }
             if goal < lower { goal = lower; limited = true }
         }
-        var kcal = tdee + runKcal + goal
+        var kcal = tdee + runKcal + goal + adjustKcal
         if kcal < bmr {
             kcal = bmr
             limited = true
@@ -468,7 +473,20 @@ public enum NutritionCalculator {
         let fat = max(0.8 * w, profile.fatPercent / 100 * kcal / 9)
         let carbs = max(0, (kcal - 4 * protein - 9 * fat) / 4)
         return NutritionTargets(kcal: kcal, protein: protein, fat: fat, carbs: carbs, fiber: 30, bmr: bmr, tdee: tdee,
-                                runKcal: runKcal, goalKcal: goal, formula: formula, weightKg: w, limited: limited)
+                                runKcal: runKcal, goalKcal: goal, formula: formula, weightKg: w, limited: limited, adjustKcal: adjustKcal)
+    }
+
+    /// The change of the daily target that closes the gap between the planned and the observed change of the weekly
+    /// mean (kg per week, signed): 7.700 kcal per kg, so 0,25 kg per week are about 275 kcal a day. Nil while the trend
+    /// keeps at least half and at most twice the planned pace; rounded to 25 kcal, between 100 and 500 either way.
+    public static func adjustment(observed: Double, planned: Double) -> Double? {
+        guard planned != 0, observed.isFinite else { return nil }
+        let progress = observed * (planned > 0 ? 1 : -1)
+        let rate = abs(planned)
+        guard progress < rate * 0.5 || progress > rate * 2 else { return nil }
+        let rounded = ((planned - observed) * kcalPerKg / 7 / 25).rounded() * 25
+        guard abs(rounded) >= 100 else { return nil }
+        return min(500, max(-500, rounded))
     }
 }
 

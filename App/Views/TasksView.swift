@@ -14,69 +14,82 @@ struct TasksView: View {
         let today = store.today
         let open = store.state.tasks.filter { !$0.completed }
         let done = store.state.tasks.filter(\.completed).sorted { ($0.completedOn ?? $0.date ?? "") > ($1.completedOn ?? $1.date ?? "") }
+        let groups: [TaskGroup] = order.compactMap { q -> TaskGroup? in
+            let items = open.filter { $0.quadrant(today: today) == q }.sorted { ($0.date ?? "9999", $0.title) < ($1.date ?? "9999", $1.title) }
+            return items.isEmpty ? nil : TaskGroup(quadrant: q, tasks: items)
+        }
+        let monday = Planner.monday(of: today)
+        let doneThisWeek = done.filter { ($0.completedOn ?? "") >= monday }.count
         NavigationStack {
-            List {
-                ForEach(order) { q in
-                    let items = open.filter { $0.quadrant(today: today) == q }.sorted { ($0.date ?? "9999", $0.title) < ($1.date ?? "9999", $1.title) }
-                    if !items.isEmpty {
+            ScrollViewReader { proxy in
+                List {
+                    if !groups.isEmpty {
                         Section {
-                            ForEach(items) { task in
+                            TasksOverview(groups: groups, open: open, doneThisWeek: doneThisWeek, today: today) { group in
+                                guard let first = group.tasks.first else { return }
+                                withAnimation(.smooth) { proxy.scrollTo(first.id, anchor: UnitPoint(x: 0.5, y: 0.15)) }
+                            }
+                        }
+                    }
+                    ForEach(groups) { group in
+                        Section {
+                            ForEach(group.tasks) { task in
                                 row(task)
                             }
                         } header: {
-                            QuadrantHeader(quadrant: q, count: items.count)
+                            QuadrantHeader(quadrant: group.quadrant, count: group.tasks.count)
                         }
                     }
-                }
-                if !done.isEmpty {
-                    Section {
-                        DisclosureGroup(isExpanded: $showDone) {
-                            ForEach(done.prefix(40)) { task in
-                                row(task)
+                    if !done.isEmpty {
+                        Section {
+                            DisclosureGroup(isExpanded: $showDone) {
+                                ForEach(done.prefix(40)) { task in
+                                    row(task)
+                                }
+                            } label: {
+                                Text("Erledigt (\(done.count))")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.secondary)
                             }
-                        } label: {
-                            Text("Erledigt (\(done.count))")
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
-            }
-            .listStyle(.insetGrouped)
-            .overlay {
-                if store.state.tasks.isEmpty {
-                    ContentUnavailableView {
-                        Label("Keine Aufgaben", systemImage: "checklist")
-                    } description: {
-                        Text("Mit + legst du eine an. Sie landet als Notiz in 01 Leben/Tasks und erscheint auf deinem Board.")
+                .listStyle(.insetGrouped)
+                .overlay {
+                    if store.state.tasks.isEmpty {
+                        ContentUnavailableView {
+                            Label("Keine Aufgaben", systemImage: "checklist")
+                        } description: {
+                            Text("Mit + legst du eine an. Sie landet als Notiz in 01 Leben/Tasks und erscheint auf deinem Board.")
+                        }
                     }
                 }
-            }
-            .navigationTitle("Aufgaben")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        showSettings = true
-                    } label: {
-                        Label("Einstellungen", systemImage: "gearshape")
+                .navigationTitle("Aufgaben")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            Label("Einstellungen", systemImage: "gearshape")
+                        }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            showNew = true
+                        } label: {
+                            Label("Neue Aufgabe", systemImage: "plus")
+                        }
+                        .buttonStyle(.glassProminent)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showNew = true
-                    } label: {
-                        Label("Neue Aufgabe", systemImage: "plus")
-                    }
-                    .buttonStyle(.glassProminent)
+                .sheet(isPresented: $showNew) {
+                    TaskEditor(task: nil)
+                        .presentationDetents([.medium, .large])
                 }
-            }
-            .sheet(isPresented: $showNew) {
-                TaskEditor(task: nil)
-                    .presentationDetents([.medium, .large])
-            }
-            .sheet(item: $editing) { task in
-                TaskEditor(task: task)
-                    .presentationDetents([.medium, .large])
+                .sheet(item: $editing) { task in
+                    TaskEditor(task: task)
+                        .presentationDetents([.medium, .large])
+                }
             }
         }
     }
@@ -110,30 +123,170 @@ struct TasksView: View {
     }
 }
 
+/// The open tasks of one group, in the order of the list.
+struct TaskGroup: Identifiable {
+    var quadrant: Quadrant
+    var tasks: [TaskItem]
+    var id: String { quadrant.rawValue }
+}
+
 struct QuadrantHeader: View {
     var quadrant: Quadrant
     var count: Int
 
-    private var color: Color {
+    /// The groups as one ramp of the accent colour, strongest for what is urgent and important.
+    /// Red and orange stay free for their meaning across the app: overdue and off track.
+    static func color(_ quadrant: Quadrant) -> Color {
         switch quadrant {
-        case .urgentImportant: return .red
-        case .important: return .orange
-        case .urgent: return .blue
-        case .neither: return .gray
-        case .backlog: return .secondary
-        case .done: return .green
+        case .urgentImportant: return Color.accentColor
+        case .important: return Color.accentColor.opacity(0.68)
+        case .urgent: return Color.accentColor.opacity(0.42)
+        case .neither: return Color.gray
+        case .backlog: return Color(uiColor: .systemGray3)
+        case .done: return Color.onTrack
         }
     }
 
     var body: some View {
         HStack(spacing: 6) {
-            Circle().fill(color).frame(width: 8, height: 8)
+            Circle().fill(Self.color(quadrant)).frame(width: 8, height: 8)
             Text(quadrant.title)
             Spacer()
             Text("\(count)").monospacedDigit()
         }
         .font(.footnote.weight(.semibold))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Above the list: one sentence on what is due today and what is overdue, then each group as a tile with
+/// its next task. A tile jumps to its group in the list.
+struct TasksOverview: View {
+    var groups: [TaskGroup]
+    var open: [TaskItem]
+    var doneThisWeek: Int
+    var today: String
+    var jump: (TaskGroup) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let columns = typeSize.isAccessibilitySize ? 1 : 2
+        let starts = Array(stride(from: 0, to: groups.count, by: columns))
+        let counts: String = doneThisWeek > 0 ? "\(open.count) offen · \(doneThisWeek) erledigt" : "\(open.count) offen"
+        let spoken: String = doneThisWeek > 0 ? "\(open.count) offen, \(doneThisWeek) diese Woche erledigt" : "\(open.count) offen"
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader("Überblick", systemImage: "square.grid.2x2.fill", insight: Self.insight(open, today: today)) {
+                Text(verbatim: counts)
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel(spoken)
+            }
+            Grid(horizontalSpacing: 8, verticalSpacing: 8) {
+                ForEach(starts, id: \.self) { start in
+                    GridRow {
+                        ForEach(start..<min(start + columns, groups.count), id: \.self) { index in
+                            tile(groups[index])
+                        }
+                        if start + columns > groups.count {
+                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func tile(_ group: TaskGroup) -> some View {
+        let next = group.tasks.first
+        let due = next?.date.map { Format.due($0, today: today) }
+        let overdue = next?.date.map { $0 < today } ?? false
+        let count: String = group.tasks.count == 1 ? "1 Aufgabe" : "\(group.tasks.count) Aufgaben"
+        let label: String = "\(group.quadrant.title), \(count)"
+        var value = ""
+        if let next {
+            value = "Als Nächstes \(next.title)"
+            if let due { value += ", \(due)" }
+        }
+        return Button {
+            jump(group)
+        } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(QuadrantHeader.color(group.quadrant))
+                        .frame(width: 8, height: 8)
+                    Text(group.quadrant.title)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Spacer(minLength: 4)
+                    Text(verbatim: "\(group.tasks.count)")
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+                if let next {
+                    Text(next.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(2)
+                }
+                if let due {
+                    Text(due)
+                        .font(.caption)
+                        .foregroundStyle(overdue ? Color.overdue : Color.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Self.fill(group.quadrant), in: .rect(cornerRadius: 16, style: .continuous))
+            .contentShape(.rect(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .accessibilityHint("Zeigt die Gruppe in der Liste.")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private static func fill(_ quadrant: Quadrant) -> Color {
+        switch quadrant {
+        case .neither, .backlog, .done: return Color(uiColor: .tertiarySystemFill)
+        default: return QuadrantHeader.color(quadrant).opacity(0.16)
+        }
+    }
+
+    /// "Heute ist nichts fällig. „Buch zurückgeben“ ist seit 2 Tagen überfällig."
+    static func insight(_ open: [TaskItem], today: String) -> String {
+        let dated = open.filter { $0.date != nil }.sorted { ($0.date ?? "", $0.title) < ($1.date ?? "", $1.title) }
+        let overdue = dated.filter { ($0.date ?? "") < today }
+        let dueToday = dated.filter { $0.date == today }
+        var parts: [String] = []
+        switch dueToday.count {
+        case 0: parts.append("Heute ist nichts fällig.")
+        case 1: parts.append("Heute fällig: „\(dueToday[0].title)“.")
+        default: parts.append("Heute sind \(dueToday.count) Aufgaben fällig.")
+        }
+        if let oldest = overdue.first, let date = oldest.date {
+            if overdue.count == 1 {
+                parts.append("„\(oldest.title)“ ist \(Format.due(date, today: today)).")
+            } else {
+                parts.append("\(overdue.count) Aufgaben sind überfällig, am längsten „\(oldest.title)“.")
+            }
+        } else if let next = dated.first(where: { ($0.date ?? "") > today }), let date = next.date {
+            let when = Format.due(date, today: today)
+            let far = (DayKey.distance(from: today, to: date) ?? 0) > 6
+            let phrase: String = far ? "Am \(when)" : String(when.prefix(1)).uppercased() + String(when.dropFirst())
+            parts.append("\(phrase) fällig: „\(next.title)“.")
+        } else if dated.isEmpty {
+            parts.append("Keine deiner offenen Aufgaben hat ein Datum.")
+        }
+        return parts.joined(separator: " ")
     }
 }
 
@@ -150,7 +303,7 @@ struct TaskRow: View {
             } label: {
                 Image(systemName: task.completed ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
-                    .foregroundStyle(task.completed ? Color.green : (overdue ? Color.red : Color.secondary))
+                    .foregroundStyle(task.completed ? Color.onTrack : (overdue ? Color.overdue : Color.secondary))
                     .contentTransition(.symbolEffect(.replace))
                     .frame(width: 30, height: 30)
             }
@@ -166,7 +319,7 @@ struct TaskRow: View {
                 HStack(spacing: 8) {
                     if let date = task.date {
                         Label(Format.due(date, today: today), systemImage: "calendar")
-                            .foregroundStyle(overdue ? Color.red : Color.secondary)
+                            .foregroundStyle(overdue ? Color.overdue : Color.secondary)
                     } else if !task.completed {
                         Label("ohne Datum", systemImage: "tray")
                             .foregroundStyle(.secondary)

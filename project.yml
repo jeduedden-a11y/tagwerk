@@ -21,8 +21,11 @@ targets:
     platform: iOS
     sources:
       - path: App
+      - path: Shared
     dependencies:
       - package: TagwerkCore
+      # Lock Screen activity while a run is recorded (Widgets/, Shared/RunActivityAttributes.swift).
+      - target: TagwerkWidgets
     info:
       path: App/Info.plist
       properties:
@@ -44,6 +47,7 @@ targets:
         UIRequiredDeviceCapabilities:
           - arm64
         ITSAppUsesNonExemptEncryption: false
+        NSSupportsLiveActivities: true
         NSCalendarsFullAccessUsageDescription: "Tagwerk trägt Termine, die du aus E-Mails übernimmst, in den Kalender deiner Wahl ein, zum Beispiel „SV“."
         NSCameraUsageDescription: "Tagwerk liest Barcodes und Nährwerttabellen mit der Kamera und erkennt Mahlzeiten auf Fotos, alles auf dem iPhone."
         NSLocationWhenInUseUsageDescription: "Tagwerk misst beim Aufzeichnen eines Laufs Strecke und Tempo per GPS, auch bei gesperrtem Bildschirm."
@@ -65,6 +69,29 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         GENERATE_INFOPLIST_FILE: NO
         SWIFT_EMIT_LOC_STRINGS: NO
+  TagwerkWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: Shared
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Tagwerk
+        CFBundleDevelopmentRegion: de
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.jeduedden-a11y.tagwerk.widgets
+        PRODUCT_NAME: TagwerkWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_EMIT_LOC_STRINGS: NO
+        SKIP_INSTALL: YES
 schemes:
   Tagwerk:
     build:

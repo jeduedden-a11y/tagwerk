@@ -34,6 +34,7 @@ final class Store {
     var showProfile = false
     var showRecorder = false
     var runEntry: RunEntryRequest?
+    var weightEntry: WeightEntryRequest?
     var requestedTab: AppTab?
     /// Verlauf pushed onto Heute (compact width, where it is not a tab).
     var showHistory = false
@@ -328,8 +329,16 @@ final class Store {
         notifyTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard let self, !Task.isCancelled else { return }
-            await Notifier.reschedule(state: self.state, overdue: self.overdueCount)
+            await Notifier.reschedule(state: self.state, overdue: self.overdueCount, weekly: self.weeklyBalanceLine())
         }
+    }
+
+    /// On Sundays the week's Bilanz so far for the evening notification: "Bisher +0,8. Gym und Lesen liegen über Soll, …".
+    /// Other days give nil, the notification then stays general, as the week is not over yet.
+    func weeklyBalanceLine() -> String? {
+        guard state.settings.weeklyBalance, Planner.weekday(today) == 7 else { return nil }
+        let week = Balance.window(days: 7, today: today, habits: habits, done: doneSets)
+        return "Bisher \(Balance.format(week.score)). \(Balance.summary(week))"
     }
 
     func flash(_ message: String) {
