@@ -179,7 +179,9 @@ struct SettingsView: View {
         Section {
             Toggle("Täglich zusammenfassen", isOn: $draft.digestEnabled)
                 .onChange(of: draft.digestEnabled) { _, on in
-                    guard on else { return }
+                    // Only a switch flipped here: loading the saved settings on appear changes the draft too,
+                    // and must not ask for notifications.
+                    guard on, !store.state.settings.digestEnabled else { return }
                     if draft.digestAccounts.isEmpty { draft.digestAccounts = digestCandidates.map(\.id) }
                     // Ask in context: the switch is the reason for the notification.
                     Task {

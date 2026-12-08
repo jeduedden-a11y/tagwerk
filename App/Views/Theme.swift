@@ -204,11 +204,15 @@ struct CardHeader<Trailing: View>: View {
                 trailing
             }
             if let insight, !insight.isEmpty {
-                // Always the whole sentence, however many lines it needs.
+                // Always the whole sentence. When a line sits right on the edge, iOS can measure one line fewer
+                // than it then draws (on the iPhone the Bilanz ended in "un…"); tightening or a barely smaller
+                // size then keeps the end of the sentence instead of an ellipsis.
                 Text(insight)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(nil)
+                    .allowsTightening(true)
+                    .minimumScaleFactor(0.9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
