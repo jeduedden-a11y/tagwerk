@@ -65,7 +65,12 @@ jobs:
         id: coretests
         continue-on-error: true
         working-directory: Packages/TagwerkCore
-        run: swift test 2>&1 | tail -120; exit ${PIPESTATUS[0]}
+        run: |
+          swift test > test.log 2>&1 && status=0 || status=$?
+          tail -120 test.log
+          # Compiler errors and failed assertions as annotations: the run page shows them without the log.
+          grep -E "(^|: )error: " test.log | awk '!seen[$0]++' | head -10 | sed "s|$GITHUB_WORKSPACE/||; s/%/%25/g; s/^/::error::/" || true
+          exit $status
 
       - name: Ende-zu-Ende gegen GitHub (App-Kern -> Plugin -> App-Kern)
         id: e2e
@@ -102,7 +107,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|unavailable)|\*\* BUILD" || true
           # A failed build can leave a partial .app behind, so the log decides.
-          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log || { grep -E "error:" -A3 build.log | head -150; exit 1; }
+          if ! grep -q "\*\* BUILD SUCCEEDED \*\*" build.log; then
+            # The first compiler errors as annotations: the run page shows them without the log.
+            grep -E "(^|: )error: " build.log | awk '!seen[$0]++' | head -10 | sed "s|$GITHUB_WORKSPACE/||; s/%/%25/g; s/^/::error::/" || true
+            grep -E "error:" -A3 build.log | head -150 || true
+            exit 1
+          fi
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Tagwerk.app Payload/
           zip -qry Tagwerk.ipa Payload
