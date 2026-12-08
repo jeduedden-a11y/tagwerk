@@ -202,7 +202,8 @@ struct WeightChartCard: View {
         let since = Format.dayTitle(DayKey.key(for: a.date))
         let now = Self.kg(b.kg)
         let delta = b.kg - a.kg
-        if abs(delta) < 0.05 { return "Unverändert bei \(now) kg seit \(since)." }
+        // The same weight as then, not "unchanged": the line may have gone up and down in between.
+        if abs(delta) < 0.05 { return "\(now) kg, so viel wie am \(since)." }
         return "\(delta > 0 ? "+" : "−")\(Self.kg(abs(delta))) kg seit \(since), jetzt \(now) kg."
     }
 

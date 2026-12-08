@@ -152,7 +152,7 @@ struct VaultWeightChartCard: View {
         .card()
     }
 
-    /// "Zuletzt 71,6 kg, −0,4 kg seit 8. Nov.": the newest entry against the one about a month before.
+    /// "Zuletzt 71,6 kg, −0,4 kg seit 8.11.": the newest entry against the one about a month before.
     private func insight(_ weights: [(date: String, kg: Double)]) -> String? {
         let sorted = weights.sorted { $0.date < $1.date }
         guard let last = sorted.last else { return nil }
@@ -162,9 +162,13 @@ struct VaultWeightChartCard: View {
         }
         let delta = last.kg - base.kg
         let since = DayKey.shortGerman(base.date)
-        if abs(delta) < 0.05 { return "Zuletzt \(WeightChart.kg(last.kg)) kg, unverändert seit \(since)." }
-        return "Zuletzt \(WeightChart.kg(last.kg)) kg, \(delta > 0 ? "+" : "−")\(WeightChart.kg(abs(delta))) kg seit \(since)."
+        // The same weight as then, not "unchanged": the line may have gone up and down in between.
+        if abs(delta) < 0.05 { return sentence("Zuletzt \(WeightChart.kg(last.kg)) kg, so viel wie am \(since)") }
+        return sentence("Zuletzt \(WeightChart.kg(last.kg)) kg, \(delta > 0 ? "+" : "−")\(WeightChart.kg(abs(delta))) kg seit \(since)")
     }
+
+    /// The short date already ends in a full stop, which closes the sentence too: "seit 9.11.", not "seit 9.11..".
+    private func sentence(_ text: String) -> String { text.hasSuffix(".") ? text : text + "." }
 }
 
 struct TrailingIconLabelStyle: LabelStyle {
