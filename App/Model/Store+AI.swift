@@ -117,56 +117,72 @@ extension Store {
     }
 }
 
-/// Picks the best available model: Apple Intelligence on the device, then Claude, then the formula.
+/// Picks the best available model: Apple Intelligence on the device, then the chosen cloud model
+/// (Claude or Gemini, with the user's own key), then the formula.
 struct AIRouter {
     var settings: AppSettings
     var keychain: Keychain
 
-    var claudeKey: String? {
-        let k = keychain.get(SecretKey.claudeKey) ?? ""
+    var usesGemini: Bool { settings.cloudProvider == "gemini" }
+
+    private var cloudKey: String? {
+        let k = keychain.get(usesGemini ? SecretKey.geminiKey : SecretKey.claudeKey) ?? ""
         return k.isEmpty ? nil : k
+    }
+
+    /// "Claude" or "Gemini", for labels.
+    var cloudName: String { usesGemini ? "Gemini" : "Claude" }
+    private var company: String { usesGemini ? "Google" : "Anthropic" }
+
+    func cloud(timeout: TimeInterval = 60) -> (any ToolCallingModel)? {
+        guard let key = cloudKey else { return nil }
+        if usesGemini {
+            var g = GeminiClient(apiKey: key, model: settings.geminiModel)
+            g.timeout = timeout
+            g.userName = settings.userName
+            return g
+        }
+        var c = ClaudeClient(apiKey: key, model: settings.claudeModel)
+        c.timeout = timeout
+        c.userName = settings.userName
+        return c
     }
 
     var appleAvailable: Bool { settings.useAppleIntelligence && AppleIntelligence.isAvailable }
 
-    var canReadText: Bool { appleAvailable || claudeKey != nil }
+    var canReadText: Bool { appleAvailable || cloudKey != nil }
 
     var prefersShortPrompts: Bool { appleAvailable }
 
     func rater(formula: HabitFormula?, average: Double) -> DayRater {
         if appleAvailable, let r = AppleIntelligence.rater() { return r }
-        if let key = claudeKey { return ClaudeClient(apiKey: key, model: settings.claudeModel) }
+        if let m = cloud() { return m }
         return FormulaRater(formula: formula, average: average)
     }
 
     func structurer() -> AppointmentStructurer {
         if appleAvailable, let s = AppleIntelligence.structurer() { return s }
-        if settings.sendMailsToClaude, let key = claudeKey { return ClaudeClient(apiKey: key, model: settings.claudeModel) }
+        if settings.sendMailsToClaude, let m = cloud() { return m }
         return HeuristicStructurer()
     }
 
     var statusText: String {
         if appleAvailable { return "Apple Intelligence auf diesem iPhone" }
-        if claudeKey != nil { return "Claude über deinen API-Schlüssel" }
+        if cloudKey != nil { return "\(cloudName) über deinen API-Schlüssel" }
         return "Ohne KI: Formel aus deinen Gewohnheiten"
     }
 
-    /// The Postfach-Resümee: on the device first; Claude only when switched on for it, because whole mails would leave the iPhone.
+    /// The Postfach-Resümee: on the device first; the cloud model only when switched on for it, because mails would leave the iPhone.
     func digester(timeout: TimeInterval) -> any MailDigester {
         if appleAvailable, let d = AppleIntelligence.digester(userName: settings.userName, timeout: timeout) { return d }
-        if settings.digestUseClaude, let key = claudeKey {
-            var c = ClaudeClient(apiKey: key, model: settings.claudeModel)
-            c.timeout = timeout
-            c.userName = settings.userName
-            return c
-        }
+        if settings.digestUseClaude, let m = cloud(timeout: timeout) { return m }
         return HeuristicDigester()
     }
 
     var digestStatusText: String {
         if appleAvailable { return "Apple Intelligence fasst auf diesem iPhone zusammen, nichts verlässt das Gerät." }
-        if settings.digestUseClaude, claudeKey != nil {
-            return "Claude fasst zusammen: Absender, Betreff und Textanfang der Mails gehen dafür an Anthropic."
+        if settings.digestUseClaude, cloudKey != nil {
+            return "\(cloudName) fasst zusammen: Absender, Betreff und Textanfang der Mails gehen dafür an \(company)."
         }
         return "Ohne KI: Regeln ordnen nach Absender, Betreff und ersten Sätzen."
     }

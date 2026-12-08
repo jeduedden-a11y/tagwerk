@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var token = ""
     @State private var passphrase = ""
     @State private var claudeKey = ""
+    @State private var geminiKey = ""
     @State private var untisAddress = ""
     @State private var untisPassword = ""
     @State private var untisResult: String?
@@ -142,17 +143,39 @@ struct SettingsView: View {
             Text(AppleIntelligence.statusDescription)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            SecureField(placeholder(SecretKey.claudeKey, "Claude-API-Schlüssel (sk-ant-…)"), text: $claudeKey)
-            TextField("Modell", text: $draft.claudeModel)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
+            Picker("Cloud-Modell", selection: $draft.cloudProvider) {
+                Text("Claude").tag("claude")
+                Text("Gemini").tag("gemini")
+            }
+            if draft.cloudProvider == "gemini" {
+                SecureField(placeholder(SecretKey.geminiKey, "Gemini-API-Schlüssel (AIza…)"), text: $geminiKey)
+                TextField("Modell", text: $draft.geminiModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                Link("Schlüssel in Google AI Studio anlegen", destination: URL(string: "https://aistudio.google.com/apikey")!)
+            } else {
+                SecureField(placeholder(SecretKey.claudeKey, "Claude-API-Schlüssel (sk-ant-…)"), text: $claudeKey)
+                TextField("Modell", text: $draft.claudeModel)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            }
             Toggle("Nach dem Schreiben automatisch bewerten", isOn: $draft.autoRate)
-            Toggle("Mails zur Terminerkennung an Claude senden", isOn: $draft.sendMailsToClaude)
+            Toggle("Mails zur Terminerkennung an \(cloudLabel) senden", isOn: $draft.sendMailsToClaude)
         } header: {
             Text("KI-Bewertung")
         } footer: {
-            Text("Reihenfolge: Apple Intelligence auf dem Gerät, sonst Claude, sonst eine Formel aus deinen Gewohnheiten. An Claude gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und als Maßstab bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Deine eigene Bewertung überschreibt die KI immer.")
+            Text(draft.cloudProvider == "gemini"
+                 ? "Reihenfolge: Apple Intelligence auf dem Gerät, sonst Gemini, sonst eine Formel aus deinen Gewohnheiten. An Google gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Nutze einen Schlüssel aus einem Projekt mit Abrechnung: In der kostenlosen Stufe darf Google Eingaben auswerten, und für Nutzer in der EU ist sie nicht vorgesehen. Deine eigene Bewertung überschreibt die KI immer."
+                 : "Reihenfolge: Apple Intelligence auf dem Gerät, sonst Claude, sonst eine Formel aus deinen Gewohnheiten. An Claude gehen der Tagebuchtext, abgehakte Gewohnheiten, Gewicht und als Maßstab bis zu 14 frühere Tage mit deiner Bewertung; bei Mails nur solche, in denen ein Datum steht. Deine eigene Bewertung überschreibt die KI immer.")
         }
+    }
+
+    private var cloudLabel: String { draft.cloudProvider == "gemini" ? "Gemini" : "Claude" }
+
+    private var hasCloudKey: Bool {
+        draft.cloudProvider == "gemini"
+            ? store.keychain.has(SecretKey.geminiKey) || !geminiKey.isEmpty
+            : store.keychain.has(SecretKey.claudeKey) || !claudeKey.isEmpty
     }
 
     private var mailSection: some View {
@@ -209,8 +232,8 @@ struct SettingsView: View {
                     }
                 }
                 if !(draft.useAppleIntelligence && AppleIntelligence.isAvailable) {
-                    Toggle("Mit Claude zusammenfassen", isOn: $draft.digestUseClaude)
-                        .disabled(!store.keychain.has(SecretKey.claudeKey) && claudeKey.isEmpty)
+                    Toggle("Mit \(cloudLabel) zusammenfassen", isOn: $draft.digestUseClaude)
+                        .disabled(!hasCloudKey)
                 }
                 Text(AIRouter(settings: draft, keychain: store.keychain).digestStatusText)
                     .font(.footnote)
@@ -429,6 +452,8 @@ struct SettingsView: View {
         if !token.isEmpty { store.keychain.set(token.trimmingCharacters(in: .whitespacesAndNewlines), for: SecretKey.githubToken) }
         if !passphrase.isEmpty { store.keychain.set(passphrase, for: SecretKey.passphrase) }
         if !claudeKey.isEmpty { store.keychain.set(claudeKey.trimmingCharacters(in: .whitespacesAndNewlines), for: SecretKey.claudeKey) }
+        if !geminiKey.isEmpty { store.keychain.set(geminiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: SecretKey.geminiKey) }
+        geminiKey = ""
         token = ""
         passphrase = ""
         claudeKey = ""

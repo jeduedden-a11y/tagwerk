@@ -254,7 +254,15 @@ func schema(_ type: Any, _ extra: [String: Any] = [:]) -> [String: Any] {
     return d
 }
 
-public struct ClaudeClient: DayRater, AppointmentStructurer, MailDigester {
+/// A model reached over the network that answers with one structured object. The three tasks (rating,
+/// appointment extraction, mail digest) are written once against this and shared by Claude and Gemini.
+public protocol ToolCallingModel: DayRater, AppointmentStructurer, MailDigester {
+    var userName: String { get }
+    /// `tool` holds "name", "description" and a JSON schema under "input_schema"; the answer is the object it describes.
+    func call(system: String, user: String, tool: [String: Any], maxTokens: Int) async throws -> [String: Any]
+}
+
+public struct ClaudeClient: ToolCallingModel {
     public var apiKey: String
     public var model: String
     public var session: URLSession
@@ -270,7 +278,7 @@ public struct ClaudeClient: DayRater, AppointmentStructurer, MailDigester {
         self.session = session
     }
 
-    func call(system: String, user: String, tool: [String: Any], maxTokens: Int) async throws -> [String: Any] {
+    public func call(system: String, user: String, tool: [String: Any], maxTokens: Int) async throws -> [String: Any] {
         guard !apiKey.isEmpty else { throw ClaudeError.noKey }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!, timeoutInterval: timeout)
         req.httpMethod = "POST"
@@ -301,7 +309,9 @@ public struct ClaudeClient: DayRater, AppointmentStructurer, MailDigester {
         }
         throw ClaudeError.noStructuredAnswer(obj["stop_reason"] as? String ?? "unbekannt")
     }
+}
 
+extension ToolCallingModel {
     public func assess(_ ctx: DayContext) async throws -> DayAssessment {
         let keys = ctx.habits.map(\.key)
         let properties: [String: Any] = [
@@ -360,7 +370,7 @@ public struct ClaudeClient: DayRater, AppointmentStructurer, MailDigester {
     }
 }
 
-extension ClaudeClient {
+extension ToolCallingModel {
     public var batchSize: Int { 25 }
 
     public func digest(_ mails: [DigestMail], now: Date) async throws -> DigestDraft {
@@ -394,6 +404,86 @@ extension ClaudeClient {
         }
         guard !entries.isEmpty else { throw ClaudeError.noStructuredAnswer("keine Einträge") }
         return DigestDraft(headline: input["ueberschrift"] as? String, entries: entries)
+    }
+}
+
+// MARK: - Gemini (generateContent with a JSON response schema)
+
+public enum GeminiError: LocalizedError {
+    case noKey
+    case http(Int, String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .noKey: return "Kein Gemini-API-Schlüssel hinterlegt."
+        case .http(let c, let m):
+            if c == 400 && m.localizedCaseInsensitiveContains("api key") { return "Der Gemini-API-Schlüssel wird abgelehnt." }
+            if c == 401 || c == 403 { return "Der Gemini-API-Schlüssel wird abgelehnt oder hat keinen Zugriff auf das Modell." }
+            if c == 429 { return "Gemini-API: zu viele Anfragen oder Kontingent erschöpft." }
+            if c == 404 { return "Gemini-Modell nicht gefunden: \(m)" }
+            return "Gemini-API-Fehler \(c): \(m)"
+        }
+    }
+}
+
+public struct GeminiClient: ToolCallingModel {
+    public var apiKey: String
+    public var model: String
+    public var session: URLSession
+    public var timeout: TimeInterval = 60
+    public var userName = ""
+
+    public var name: String { "Gemini (\(model))" }
+
+    public init(apiKey: String, model: String = "gemini-2.5-flash", session: URLSession = .shared) {
+        self.apiKey = apiKey
+        self.model = model
+        self.session = session
+    }
+
+    public func call(system: String, user: String, tool: [String: Any], maxTokens: Int) async throws -> [String: Any] {
+        guard !apiKey.isEmpty else { throw GeminiError.noKey }
+        let id = model.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "models/", with: "")
+        let path = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        var req = URLRequest(url: URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(path):generateContent")!,
+                             timeoutInterval: timeout)
+        req.httpMethod = "POST"
+        // The key travels in a header, never in the URL.
+        req.setValue(apiKey, forHTTPHeaderField: "x-goog-api-key")
+        req.setValue("application/json", forHTTPHeaderField: "content-type")
+        var config: [String: Any] = [
+            "responseMimeType": "application/json",
+            "responseJsonSchema": tool["input_schema"] ?? [:],
+            "maxOutputTokens": maxTokens + 200,
+            "temperature": 0.3,
+        ]
+        // Flash models think by default and spend the output budget on it; these short tasks need none.
+        if id.contains("flash") { config["thinkingConfig"] = ["thinkingBudget": 0] }
+        let body: [String: Any] = [
+            "systemInstruction": ["parts": [["text": system + "
+
+" + (tool["description"] as? String ?? "")]]],
+            "contents": [["role": "user", "parts": [["text": user]]]],
+            "generationConfig": config,
+        ]
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await session.data(for: req)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            let msg = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+                .flatMap { ($0["error"] as? [String: Any])?["message"] as? String } ?? String(data: data, encoding: .utf8) ?? ""
+            throw GeminiError.http(status, String(msg.prefix(200)))
+        }
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let candidate = (obj["candidates"] as? [[String: Any]])?.first else {
+            throw ClaudeError.noStructuredAnswer("keine Antwort")
+        }
+        let parts = (candidate["content"] as? [String: Any])?["parts"] as? [[String: Any]] ?? []
+        let text = parts.filter { ($0["thought"] as? Bool) != true }.compactMap { $0["text"] as? String }.joined()
+        guard let json = text.data(using: .utf8), let answer = try? JSONSerialization.jsonObject(with: json) as? [String: Any] else {
+            throw ClaudeError.noStructuredAnswer(candidate["finishReason"] as? String ?? "kein JSON")
+        }
+        return answer
     }
 }
 
