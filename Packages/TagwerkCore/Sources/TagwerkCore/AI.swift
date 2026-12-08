@@ -460,9 +460,7 @@ public struct GeminiClient: ToolCallingModel {
         // Flash models think by default and spend the output budget on it; these short tasks need none.
         if id.contains("flash") { config["thinkingConfig"] = ["thinkingBudget": 0] }
         let body: [String: Any] = [
-            "systemInstruction": ["parts": [["text": system + "
-
-" + (tool["description"] as? String ?? "")]]],
+            "systemInstruction": ["parts": [["text": system + "\n\n" + (tool["description"] as? String ?? "")]]],
             "contents": [["role": "user", "parts": [["text": user]]]],
             "generationConfig": config,
         ]
