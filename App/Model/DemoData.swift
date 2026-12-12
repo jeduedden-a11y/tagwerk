@@ -128,9 +128,11 @@ enum DemoData {
         s.foodLibrary = [oats, skyr, banana, chicken, rice, peanut].enumerated().map { i, item in
             LibraryItem(item: item, uses: 6 - i, lastUsed: now.addingTimeInterval(Double(-i) * 3600), lastGrams: food.entries[i].grams)
         }
-        s.bridgeFeatures = ["runs", "food", "profile", "planner", "wiki"]
-        s.pluginVersion = "1.2.0"
+        s.bridgeFeatures = ["runs", "food", "profile", "planner", "wiki", "labor", "gym"]
+        s.pluginVersion = "1.5.0"
         planner(&s, today: today)
+        labor(&s, today: today)
+        gym(&s, today: today)
 
         s.settings.github = GitHubConfig(owner: "demo", repo: "tagwerk-daten")
         s.settings.userName = "Alex"
@@ -139,6 +141,57 @@ enum DemoData {
         s.lastIngestAt = ISO8601DateFormatter().string(from: now.addingTimeInterval(-600))
         s.lastMailCheck = now.addingTimeInterval(-1800)
         return s
+    }
+
+    /// One running experiment (day 2 of 14) and one finished with a confirmed lever, for the screenshots.
+    static func labor(_ s: inout AppState, today: String) {
+        let t = ExperimentTemplate.builtIn(habits: HabitConfig.defaults)
+        let run = t.first { $0.factor.key == "lauf" }!
+        let protein = t.first { $0.factor.key == "protein" }!
+        var running = ExperimentPlan.make(title: ExperimentPlan.title(for: [run, protein]), templates: [run, protein], start: DayKey.adding(-1, to: today),
+                                          length: 14, today: DayKey.adding(-2, to: today), id: "demo-exp-0001", seed: 20261212, origin: "vorlage")
+        running.factors[0].kept[DayKey.adding(-1, to: today)] = true
+        var done = ExperimentPlan.make(title: "Handy ab 22 Uhr weg", templates: [t.first { $0.factor.key == "handy" }!], start: DayKey.adding(-24, to: today),
+                                       length: 14, today: DayKey.adding(-25, to: today), id: "demo-exp-0002", seed: 7, origin: "vorlage")
+        done.status = "ausgewertet"
+        done.results = [FactorResult(key: "handy", diff: 0.74, lo: 0.21, hi: 1.27, nRule: 7, nControl: 7, verdict: "bestaetigt")]
+        var gymTest = ExperimentPlan.make(title: "Gym", templates: [ExperimentTemplate.habit(HabitConfig.defaults[2], lag: 1)], start: DayKey.adding(-50, to: today),
+                                          length: 14, today: DayKey.adding(-51, to: today), id: "demo-exp-0003", seed: 9, origin: "verdacht")
+        gymTest.status = "ausgewertet"
+        gymTest.results = [FactorResult(key: "gym", diff: 0.1, lo: -0.4, hi: 0.6, nRule: 7, nControl: 7, verdict: "keinHinweis")]
+        s.experiments = [running, done, gymTest]
+    }
+
+    /// Three weeks of trainings with a rising bench press, for the body map and the strength curve.
+    static func gym(_ s: inout AppState, today: String) {
+        func ex(_ id: String, _ sets: [(Double, Int)], machine: String? = nil, setting: String? = nil) -> WorkoutExercise {
+            WorkoutExercise(exercise: ExerciseLibrary.find(id)!, machine: machine, setting: setting,
+                            sets: [WorkoutSet(kg: (sets.first?.0 ?? 20) * 0.6, reps: 10, warmup: true)] + sets.map { WorkoutSet(kg: $0.0, reps: $0.1) })
+        }
+        var list: [Workout] = []
+        for week in 0..<4 {
+            let base = Double(week) * 1.25
+            let mon = DayKey.adding(-(26 - week * 7), to: today)
+            list.append(Workout(workoutId: "demo-gym-a\(week)", date: mon, start: "17:30", minutes: 65, exercises: [
+                ex("bankdruecken", [(57.5 + base, 8), (57.5 + base, 7), (57.5 + base, 6)]),
+                ex("schulterdruecken-kh", [(18, 9), (18, 8)]),
+                ex("butterfly", [(45, 12), (45, 11)], machine: "Gym80", setting: "Sitz 4"),
+                ex("trizeps-kabel", [(25, 12), (25, 11)]),
+            ], lead: "bankdruecken"))
+            list.append(Workout(workoutId: "demo-gym-b\(week)", date: DayKey.adding(2, to: mon), start: "17:00", minutes: 70, exercises: [
+                ex("kniebeuge", [(70 + base * 2, 6), (70 + base * 2, 6), (70 + base * 2, 5)]),
+                ex("beinpresse", [(140, 10), (140, 10)], machine: "Technogym", setting: "Rücken 3"),
+                ex("beinbeuger-sitzend", [(40, 12), (40, 11)]),
+                ex("wadenheben-stehend", [(60, 12), (60, 12)]),
+            ], lead: "kniebeuge"))
+            list.append(Workout(workoutId: "demo-gym-c\(week)", date: DayKey.adding(4, to: mon), start: "16:30", minutes: 60, exercises: [
+                ex("rudern-lh", [(50 + base, 8), (50 + base, 8)]),
+                ex("latzug", [(55, 10), (55, 9)], machine: "Gym80", setting: "Knie 2"),
+                ex("face-pulls", [(20, 15), (20, 14)]),
+                ex("bizeps-kh", [(12, 10), (12, 9)]),
+            ], lead: "rudern-lh"))
+        }
+        s.workouts = list.filter { $0.date < today }
     }
 
     /// This morning's Postfach-Resümee with invented senders: two important mails, three that can wait, three newsletters.

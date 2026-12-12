@@ -18,6 +18,7 @@ struct FitnessView: View {
                     }
                     switch store.fitnessPage {
                     case .ernaehrung: NutritionPage()
+                    case .gym: GymPage()
                     case .laufen: RunsPage()
                     case .gewicht: WeightPage()
                     }
@@ -40,7 +41,7 @@ struct FitnessView: View {
                             ForEach(FitnessPage.allCases) { p in Text(p.title).tag(p) }
                         }
                         .pickerStyle(.segmented)
-                        .frame(maxWidth: 300)
+                        .frame(maxWidth: 340)
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
@@ -65,6 +66,7 @@ struct FitnessOverview: View {
         let today = store.today
         HStack(alignment: .top, spacing: 12) {
             tile(.ernaehrung, systemImage: "fork.knife", tint: Color.food, value: nutritionValue(today), detail: nutritionDetail(today))
+            tile(.gym, systemImage: "dumbbell.fill", tint: Color.gym, value: gymValue(today), detail: gymDetail())
             tile(.laufen, systemImage: "figure.run", tint: Color.run, value: runValue(today), detail: runDetail())
             tile(.gewicht, systemImage: "scalemass.fill", tint: Color.weightTint, value: weightValue(), detail: weightDetail())
         }
@@ -113,6 +115,17 @@ struct FitnessOverview: View {
     }
 
     // MARK: Numbers
+
+    /// "14 Sätze"
+    private func gymValue(_ today: String) -> String {
+        let sets = store.state.workouts.filter { $0.date >= DayKey.weekStart(today) && $0.date <= today }.reduce(0) { $0 + $1.workingSets }
+        return sets == 1 ? "1 Satz" : "\(sets) Sätze"
+    }
+
+    private func gymDetail() -> String {
+        guard let lead = store.nextLead.flatMap(store.exercise) else { return "diese Woche" }
+        return "diese Woche, nächste Leitübung \(lead.name)"
+    }
 
     /// "1.276 / 3.157 kcal"
     private func nutritionValue(_ today: String) -> String {

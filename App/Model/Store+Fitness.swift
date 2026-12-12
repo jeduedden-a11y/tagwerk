@@ -3,11 +3,12 @@ import SwiftUI
 import TagwerkCore
 
 enum FitnessPage: String, CaseIterable, Identifiable {
-    case ernaehrung, laufen, gewicht
+    case ernaehrung, gym, laufen, gewicht
     var id: String { rawValue }
     var title: String {
         switch self {
         case .ernaehrung: return "Ernährung"
+        case .gym: return "Gym"
         case .laufen: return "Laufen"
         case .gewicht: return "Gewicht"
         }

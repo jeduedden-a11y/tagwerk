@@ -24,6 +24,8 @@ import {
 import { base64Bytes, bookCoverName, bookNotePath, cardHasIsbn, DEFAULT_BOOKS_FOLDER, DEFAULT_COVERS_FOLDER, renderBookCard } from "./books";
 import { findLearnBlock, learnHash, learnKey, normalizeLearn, renderLearnBlock, renderLearnInner, upsertLearnBlock } from "./learn";
 import { fcDays, parseSchoolNote, recurrenceOf, renderSchoolNote, upsertOverride } from "./planner";
+import { experimentFileName, experimentFrontmatter, findExperimentBlock, renderExperimentBlock } from "./labor";
+import { findGymBlock, gymFrontmatter, newGymNote, renderGymBlock } from "./gym";
 import type {
   AppointmentAddEvent,
   AppointmentPatchEvent,
@@ -31,6 +33,7 @@ import type {
   BridgeEvent,
   DayJournalEvent,
   DayPatchEvent,
+  ExperimentSetEvent,
   FoodDayEvent,
   HabitConfig,
   LearnNoteEvent,
@@ -40,6 +43,7 @@ import type {
   RunPatchEvent,
   TaskCreateEvent,
   TaskPatchEvent,
+  WorkoutSetEvent,
 } from "./protocol";
 import { validateEvent } from "./protocol";
 import type { Frontmatter, VaultPort } from "./vault";
@@ -62,6 +66,10 @@ export interface FolderSettings {
   booksFolder?: string;
   /** Cover images of the books; "Cover" when not set. */
   coversFolder?: string;
+  /** Experiment notes of the Labor (plugin 1.5). */
+  experimentsFolder?: string;
+  /** One note per gym training (plugin 1.5). */
+  gymFolder?: string;
   habits: HabitConfig[];
 }
 
@@ -73,6 +81,9 @@ export const DEFAULT_FITNESS_FOLDERS = {
   profilePath: "01 Leben/Fittness/Körperprofil.md",
   // Planner (plugin 1.2): the lessons the user marked himself
   schoolNotePath: "01 Leben/Schule/Stundenplan-Änderungen.md",
+  // Labor and gym (plugin 1.5)
+  experimentsFolder: "01 Leben/Experimente",
+  gymFolder: "01 Leben/Fittness/Gym",
 };
 
 export interface ApplyContext {
@@ -480,6 +491,63 @@ async function applyFoodDay(ctx: ApplyContext, ev: FoodDayEvent): Promise<void> 
   await ctx.vault.processFrontMatter(path, (fm) => foodFrontmatter(fm, entries, targets, met));
 }
 
+// MARK: Labor (plugin 1.5)
+
+async function applyExperimentSet(ctx: ApplyContext, ev: ExperimentSetEvent): Promise<void> {
+  const folder = ctx.folders.experimentsFolder ?? DEFAULT_FITNESS_FOLDERS.experimentsFolder;
+  const today = localDate(ctx.now());
+  const e = ev.experiment;
+  let path: string | null = null;
+  if (ev.experimentId) path = await findById(ctx, folder, ev.experimentId);
+  if (!path && ev.path && (await ctx.vault.exists(ev.path))) path = ev.path;
+  if (!path) {
+    path = await freePath(ctx, folder, sanitizeFileName(experimentFileName(e), "Experiment"));
+    await ctx.vault.create(path, `---\n---\n# ${e.title}\n\n${renderExperimentBlock(e)}\n`);
+  } else {
+    // Notes written by hand keep their own text; only notes with the managed block get it rewritten.
+    await ctx.vault.process(path, (content) => {
+      const sp = splitFrontmatter(content);
+      const prefix = content.slice(0, content.length - sp.body.length);
+      const b = findExperimentBlock(sp.body);
+      if (!b) return content;
+      return prefix + sp.body.slice(0, b.start) + renderExperimentBlock(e) + sp.body.slice(b.end);
+    });
+  }
+  await ctx.vault.processFrontMatter(path, (fm) => experimentFrontmatter(fm, e, today));
+}
+
+// MARK: Gym (plugin 1.5)
+
+async function applyWorkoutSet(ctx: ApplyContext, ev: WorkoutSetEvent): Promise<void> {
+  const folder = ctx.folders.gymFolder ?? DEFAULT_FITNESS_FOLDERS.gymFolder;
+  let path = await findById(ctx, folder, ev.workoutId);
+  if (!path && ev.path && (await ctx.vault.exists(ev.path))) path = ev.path;
+  if (ev.deleted) {
+    if (path) await ctx.vault.trash(path);
+    return;
+  }
+  const w = ev.workout!;
+  if (!path) {
+    // Like the run notes: the date is the file name, a second training that day gets "-2".
+    let stem = w.date;
+    for (let n = 2; await ctx.vault.exists(join(folder, `${stem}.md`)); n++) stem = `${w.date}-${n}`;
+    path = join(folder, `${stem}.md`);
+    await ctx.vault.create(path, newGymNote(w));
+  } else {
+    await ctx.vault.process(path, (content) => {
+      const sp = splitFrontmatter(content);
+      const prefix = content.slice(0, content.length - sp.body.length);
+      const b = findGymBlock(sp.body);
+      if (!b) {
+        const trimmed = sp.body.replace(/\s+$/, "");
+        return `${prefix}${trimmed ? `${trimmed}\n\n` : ""}${renderGymBlock(w)}\n`;
+      }
+      return prefix + sp.body.slice(0, b.start) + renderGymBlock(w) + sp.body.slice(b.end);
+    });
+  }
+  await ctx.vault.processFrontMatter(path, (fm) => gymFrontmatter(fm, w));
+}
+
 async function applyProfileSet(ctx: ApplyContext, ev: ProfileSetEvent): Promise<void> {
   const path = ctx.folders.profilePath;
   const today = localDate(ctx.now());
@@ -592,6 +660,10 @@ export async function applyEvent(ctx: ApplyContext, ev: BridgeEvent): Promise<vo
       return applyRunAdd(ctx, ev);
     case "run.patch":
       return applyRunPatch(ctx, ev);
+    case "experiment.set":
+      return applyExperimentSet(ctx, ev);
+    case "workout.set":
+      return applyWorkoutSet(ctx, ev);
     case "food.day":
       return applyFoodDay(ctx, ev);
     case "profile.set":

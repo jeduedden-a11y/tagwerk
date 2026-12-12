@@ -30,7 +30,7 @@ extension Store {
         // Timetable and notes load after the daily data, without holding up the sync status.
         Task {
             await refreshUntis()
-            await syncWiki()
+            scheduleNotifications()
         }
     }
 
@@ -215,6 +215,7 @@ extension Store {
         state.appointments = appts.sorted { ($0.date, $0.startTime ?? "") < ($1.date, $1.startTime ?? "") }
 
         mergeFitness(snap, isPending: pending)
+        mergeLabor(snap, isPending: pending)
 
         var marks: [String: SchoolOverride] = [:]
         for o in snap.schoolOverrides { marks[o.key] = o }

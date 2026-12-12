@@ -8,6 +8,10 @@
  *
  * Keep this file in sync with Packages/TagwerkCore/Sources/TagwerkCore/Protocol.swift.
  */
+import type { Experiment as LaborExperiment } from "./labor";
+import type { Workout as GymWorkout } from "./gym";
+import { experimentProblem } from "./labor";
+import { workoutProblem } from "./gym";
 
 export const SCHEMA = 1 as const;
 
@@ -212,6 +216,24 @@ export interface FoodDayEvent extends EventBase {
   met?: boolean | null;
 }
 
+/** Creates or rewrites the note of one experiment (plugin 1.5, feature "labor"). */
+export interface ExperimentSetEvent extends EventBase {
+  type: "experiment.set";
+  experimentId?: string;
+  path?: string;
+  experiment: LaborExperiment;
+}
+
+/** Creates, rewrites or deletes the note of one gym training (plugin 1.5, feature "gym"). */
+export interface WorkoutSetEvent extends EventBase {
+  type: "workout.set";
+  workoutId: string;
+  date: string;
+  path?: string;
+  deleted?: boolean;
+  workout?: GymWorkout;
+}
+
 export type Sex = "m" | "w";
 export type Activity = "sitzend" | "leicht" | "maessig" | "hoch" | "sehr_hoch";
 export const ACTIVITIES: Activity[] = ["sitzend", "leicht", "maessig", "hoch", "sehr_hoch"];
@@ -321,10 +343,12 @@ export type BridgeEvent =
   | FoodDayEvent
   | ProfileSetEvent
   | LearnNoteEvent
-  | BookAddEvent;
+  | BookAddEvent
+  | ExperimentSetEvent
+  | WorkoutSetEvent;
 
 /** Event families this plugin understands; the app holds back events of families not listed. */
-export const FEATURES = ["runs", "food", "profile", "planner", "wiki", "lernen", "buecher"] as const;
+export const FEATURES = ["runs", "food", "profile", "planner", "wiki", "lernen", "buecher", "labor", "gym"] as const;
 
 /** Plaintext of one inbox file. */
 export interface InboxBatch {
@@ -448,6 +472,10 @@ export interface Snapshot {
   foodDays: SnapshotFoodDay[];
   profile: BodyProfile | null;
   schoolOverrides: SchoolOverride[];
+  /** Experiment notes (plugin 1.5). */
+  experiments: LaborExperiment[];
+  /** Gym trainings of the last months (plugin 1.5). */
+  workouts: GymWorkout[];
 }
 
 export const DEFAULT_HABITS: HabitConfig[] = [
@@ -693,6 +721,23 @@ export function validateEvent(ev: BridgeEvent): void {
       if (ev.pages != null && (!Number.isInteger(ev.pages) || ev.pages < 1 || ev.pages > 20_000)) fail("pages");
       if (ev.categories != null && (!Array.isArray(ev.categories) || ev.categories.length > 30 || !ev.categories.every((c) => typeof c === "string" && c.length > 0 && c.length <= 80 && !/[\r\n,]/.test(c)))) fail("categories");
       if (ev.cover != null && (typeof ev.cover !== "string" || ev.cover.length > 900_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(ev.cover))) fail("cover");
+      return;
+    }
+    case "experiment.set": {
+      const problem = experimentProblem(ev.experiment);
+      if (problem) fail(`experiment: ${problem}`);
+      if (ev.path != null && (typeof ev.path !== "string" || ev.path.length > 300 || !ev.path.endsWith(".md") || ev.path.split("/").some((p) => p.startsWith(".")))) fail("path");
+      return;
+    }
+    case "workout.set": {
+      if (typeof ev.workoutId !== "string" || !/^[A-Za-z0-9-]{8,64}$/.test(ev.workoutId)) fail("workoutId");
+      if (!isDate(ev.date)) fail("date");
+      if (ev.path != null && (typeof ev.path !== "string" || ev.path.length > 300 || !ev.path.endsWith(".md") || ev.path.split("/").some((p) => p.startsWith(".")))) fail("path");
+      if (ev.deleted != null && typeof ev.deleted !== "boolean") fail("deleted");
+      if (!ev.deleted) {
+        const problem = workoutProblem(ev.workout);
+        if (problem) fail(`workout: ${problem}`);
+      }
       return;
     }
     default:

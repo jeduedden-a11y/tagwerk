@@ -67,15 +67,15 @@ shot() {
 iphone_set() {
   local udid="$1" appearance="$2"
   limit 30 xcrun simctl ui "$udid" appearance "$appearance" || true
-  for tab in heute planer aufgaben notizen verlauf einstellungen; do
+  for tab in heute planer aufgaben verlauf einstellungen; do
     shot "$udid" "$appearance-$tab" -TWTab "$tab"
   done
   shot "$udid" "$appearance-planer-woche" -TWTab planer -TWPlanner woche
-  shot "$udid" "$appearance-notiz" -TWTab notizen -TWNote "Mathematik/Analysis/Ableitung.md"
+  shot "$udid" "$appearance-labor" -TWTab verlauf -TWHistory labor
   shot "$udid" "$appearance-heute-unten" -TWTab heute -TWScroll unten
   shot "$udid" "$appearance-resuemee" -TWTab heute -TWSheet resuemee
   shot "$udid" "$appearance-vorschlaege" -TWTab planer -TWSheet vorschlaege
-  for page in ernaehrung laufen gewicht; do
+  for page in ernaehrung gym laufen gewicht; do
     shot "$udid" "$appearance-fitness-$page" -TWTab fitness -TWFitness "$page"
   done
 }
@@ -92,8 +92,7 @@ if [ "$DEVICE" = "ipad" ]; then
     shot "$IPAD" "ipad-$appearance-heute" -TWTab heute
     shot "$IPAD" "ipad-$appearance-planer" -TWTab planer
     shot "$IPAD" "ipad-$appearance-planer-woche" -TWTab planer -TWPlanner woche
-    shot "$IPAD" "ipad-$appearance-notizen" -TWTab notizen
-    shot "$IPAD" "ipad-$appearance-notiz" -TWTab notizen -TWNote "Mathematik/Analysis/Ableitung.md"
+    shot "$IPAD" "ipad-$appearance-labor" -TWTab verlauf -TWHistory labor
     shot "$IPAD" "ipad-$appearance-verlauf" -TWTab verlauf
     # Regular width: the three overview tiles above the page instead of the segmented control.
     shot "$IPAD" "ipad-$appearance-fitness" -TWTab fitness -TWFitness gewicht

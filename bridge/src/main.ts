@@ -17,6 +17,8 @@ export interface TagwerkSettings {
   runsFolder: string;
   routesFolder: string;
   foodFolder: string;
+  experimentsFolder: string;
+  gymFolder: string;
   profilePath: string;
   schoolNotePath: string;
   /** Folder the app shows under "Notizen"; empty switches the copy off. */
@@ -118,6 +120,8 @@ export default class TagwerkBridgePlugin extends Plugin {
       runsFolder: this.settings.runsFolder,
       routesFolder: this.settings.routesFolder,
       foodFolder: this.settings.foodFolder,
+      experimentsFolder: this.settings.experimentsFolder,
+      gymFolder: this.settings.gymFolder,
       profilePath: this.settings.profilePath,
       schoolNotePath: this.settings.schoolNotePath,
       booksFolder: this.settings.booksFolder,
@@ -202,7 +206,7 @@ export default class TagwerkBridgePlugin extends Plugin {
   /** Edits made in Obsidian should reach the app too: debounce a snapshot refresh. */
   private onVaultChange(path: string): void {
     const s = this.settings;
-    const watched = path === s.profilePath || [s.dailyFolder, s.tasksFolder, s.appointmentsFolder, s.runsFolder, s.foodFolder].some((f) => path.startsWith(`${f}/`));
+    const watched = path === s.profilePath || [s.dailyFolder, s.tasksFolder, s.appointmentsFolder, s.runsFolder, s.foodFolder, s.experimentsFolder, s.gymFolder].some((f) => path.startsWith(`${f}/`));
     if (!watched) return;
     if (this.watchTimer) window.clearTimeout(this.watchTimer);
     this.watchTimer = window.setTimeout(() => void this.syncNow(false), 45_000);

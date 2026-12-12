@@ -1,0 +1,807 @@
+import Charts
+import SwiftUI
+import TagwerkCore
+
+extension Color {
+    /// The Gym habit's green.
+    static let gym = Color(hex: "#2CC742")
+}
+
+// MARK: - Page
+
+struct GymPage: View {
+    @Environment(Store.self) private var store
+    @State private var editing: Workout?
+
+    var body: some View {
+        let todays = store.workouts(on: store.today)
+        VStack(spacing: 14) {
+            TodayGymCard(workouts: todays, onEdit: { editing = $0 }, onNew: { editing = starter() })
+            BodyMapCard()
+            WeeklySetsCard()
+            LeadCurvesCard()
+            WorkoutHistoryCard(onEdit: { editing = $0 })
+        }
+        .sheet(item: $editing) { w in
+            WorkoutEditor(workout: w, isNew: !store.state.workouts.contains { $0.id == w.id })
+                .environment(store)
+        }
+    }
+
+    /// A new training with the lead lift already in it, its last values as the ghost to beat.
+    private func starter() -> Workout {
+        var w = store.newWorkout(on: store.today)
+        if let lead = w.lead, let ex = store.exercise(lead) {
+            w.exercises = [WorkoutEditor.prefilled(ex, store: store, day: w.date)]
+        }
+        return w
+    }
+}
+
+struct TodayGymCard: View {
+    @Environment(Store.self) private var store
+    let workouts: [Workout]
+    var onEdit: (Workout) -> Void
+    var onNew: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            let lead = store.nextLead.flatMap(store.exercise)
+            CardHeader("Training", systemImage: "dumbbell.fill",
+                       insight: workouts.isEmpty
+                           ? (lead.map { "Nächste Leitübung: \($0.name). Ihr schwerster Satz zeichnet die Kraftkurve." } ?? "Erfasse Übungen mit Maschine, Gewicht und Sätzen.")
+                           : nil)
+            ForEach(workouts) { w in
+                Button { onEdit(w) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(summary(w)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                        Text(w.exercises.map(\.name).joined(separator: ", ")).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+            Button(action: onNew) {
+                Label(workouts.isEmpty ? "Training erfassen" : "Weiteres Training", systemImage: "plus")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(Color.gym)
+            .controlSize(.large)
+        }
+        .card()
+    }
+
+    private func summary(_ w: Workout) -> String {
+        var parts = ["\(w.workingSets) Sätze", "\(StrengthFormat.kg(w.volume)) kg bewegt"]
+        if let l = w.leadSet { parts.insert("\(l.exercise.name) \(StrengthFormat.set(l.set))", at: 0) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - Body map
+
+/// Front and back of a figure; each muscle group shaded by its working sets in the last seven days.
+struct BodyMapCard: View {
+    @Environment(Store.self) private var store
+    @State private var selected: Muscle?
+
+    var body: some View {
+        let sets = store.weeklyMuscleSets
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader("Beanspruchte Muskeln", systemImage: "figure.strengthtraining.traditional",
+                       insight: insight(sets))
+            HStack(spacing: 18) {
+                VStack(spacing: 4) {
+                    BodyFigure(front: true, sets: sets, selected: $selected)
+                    Text("Vorne").font(.caption).foregroundStyle(.secondary)
+                }
+                VStack(spacing: 4) {
+                    BodyFigure(front: false, sets: sets, selected: $selected)
+                    Text("Hinten").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 260)
+            HStack(spacing: 10) {
+                ForEach([0.0, 4, 10, 20], id: \.self) { v in
+                    HStack(spacing: 4) {
+                        RoundedRectangle(cornerRadius: 3).fill(BodyFigure.color(v)).frame(width: 14, height: 10)
+                        Text(v == 0 ? "0" : v == 20 ? "20+" : "\(Int(v))").font(.caption2).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Text("Sätze in 7 Tagen").font(.caption2).foregroundStyle(.secondary)
+            }
+            .accessibilityHidden(true)
+            if let m = selected {
+                detail(m, sets: sets[m] ?? 0)
+                    .transition(.opacity)
+            }
+        }
+        .card()
+        .animation(.smooth, value: selected)
+    }
+
+    private func insight(_ sets: [Muscle: Double]) -> String {
+        let trained = sets.filter { $0.value > 0 }
+        if trained.isEmpty { return "Diese Woche noch kein Training erfasst. Tippe auf eine Muskelgruppe für Details." }
+        let low = Muscle.allCases.filter { (sets[$0] ?? 0) > 0 && (sets[$0] ?? 0) < Muscle.weeklyRange.lowerBound }
+        let top = trained.max { $0.value < $1.value }!
+        var text = "Am meisten: \(top.key.label) mit \(StrengthFormat.kg(top.value)) Sätzen."
+        if !low.isEmpty { text += " Unter dem Richtwert von 10: \(low.prefix(3).map(\.label).joined(separator: ", "))." }
+        return text
+    }
+
+    private func detail(_ m: Muscle, sets: Double) -> some View {
+        let last = StrengthStats.lastTrained(store.state.workouts, muscle: m)
+        let recovered = StrengthStats.isRecovered(store.state.workouts, muscle: m, today: store.today)
+        let lastText = last.map { l -> String in
+            let d = DayKey.distance(from: l, to: store.today) ?? 0
+            return d == 0 ? "heute" : d == 1 ? "gestern" : "vor \(d) Tagen"
+        } ?? "noch nie erfasst"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(m.label).font(.subheadline.weight(.semibold))
+            Text("\(StrengthFormat.kg(sets)) Sätze in 7 Tagen (Richtwert 10–20) · zuletzt \(lastText) · \(recovered ? "erholt" : "noch in der Erholung")")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+    }
+}
+
+/// A stylised figure in a 100 × 180 grid; muscles are rounded shapes laid over a quiet silhouette.
+struct BodyFigure: View {
+    let front: Bool
+    let sets: [Muscle: Double]
+    @Binding var selected: Muscle?
+
+    static func color(_ sets: Double) -> Color {
+        sets <= 0 ? Color.primary.opacity(0.10) : Color.gym.opacity(min(1, 0.28 + sets / 20 * 0.72))
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = fitted(geo.size)
+            ZStack {
+                UnitShape(parts: BodyFigure.silhouette).fill(Color.primary.opacity(0.06))
+                UnitShape(parts: [CGRect(x: 40, y: 2, width: 20, height: 20)], radius: 0.5).fill(Color.primary.opacity(0.10))
+                ForEach(BodyFigure.regions(front: front), id: \.muscle) { r in
+                    let shape = UnitShape(parts: r.parts)
+                    shape
+                        .fill(BodyFigure.color(sets[r.muscle] ?? 0))
+                        .overlay {
+                            if selected == r.muscle {
+                                shape.stroke(Color.primary, lineWidth: 2)
+                            }
+                        }
+                        .contentShape(shape)
+                        .onTapGesture { selected = selected == r.muscle ? nil : r.muscle }
+                        .accessibilityElement()
+                        .accessibilityLabel(r.muscle.label)
+                        .accessibilityValue("\(StrengthFormat.kg(sets[r.muscle] ?? 0)) Sätze in sieben Tagen")
+                        .accessibilityAddTraits(.isButton)
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }
+    }
+
+    private func fitted(_ s: CGSize) -> CGSize {
+        let ratio: CGFloat = 100 / 180
+        return s.width / s.height > ratio ? CGSize(width: s.height * ratio, height: s.height) : CGSize(width: s.width, height: s.width / ratio)
+    }
+
+    static let silhouette: [CGRect] = [
+        CGRect(x: 45, y: 20, width: 10, height: 8),      // neck
+        CGRect(x: 30, y: 27, width: 40, height: 62),     // torso
+        CGRect(x: 15, y: 32, width: 14, height: 68),     // left arm
+        CGRect(x: 71, y: 32, width: 14, height: 68),     // right arm
+        CGRect(x: 32, y: 86, width: 17, height: 90),     // left leg
+        CGRect(x: 51, y: 86, width: 17, height: 90),     // right leg
+    ]
+
+    struct Region {
+        var muscle: Muscle
+        var parts: [CGRect]
+    }
+
+    static func regions(front: Bool) -> [Region] {
+        if front {
+            return [
+                Region(muscle: .schulterVorne, parts: [CGRect(x: 22, y: 30, width: 13, height: 13), CGRect(x: 65, y: 30, width: 13, height: 13)]),
+                Region(muscle: .schulterSeite, parts: [CGRect(x: 16, y: 33, width: 7, height: 12), CGRect(x: 77, y: 33, width: 7, height: 12)]),
+                Region(muscle: .brust, parts: [CGRect(x: 35, y: 32, width: 14.5, height: 15), CGRect(x: 50.5, y: 32, width: 14.5, height: 15)]),
+                Region(muscle: .bizeps, parts: [CGRect(x: 17, y: 46, width: 10, height: 20), CGRect(x: 73, y: 46, width: 10, height: 20)]),
+                Region(muscle: .unterarme, parts: [CGRect(x: 16, y: 68, width: 10, height: 28), CGRect(x: 74, y: 68, width: 10, height: 28)]),
+                Region(muscle: .bauch, parts: [CGRect(x: 43, y: 50, width: 14, height: 32)]),
+                Region(muscle: .seitlicherBauch, parts: [CGRect(x: 35, y: 52, width: 7, height: 26), CGRect(x: 58, y: 52, width: 7, height: 26)]),
+                Region(muscle: .quadrizeps, parts: [CGRect(x: 33, y: 92, width: 12, height: 42), CGRect(x: 55, y: 92, width: 12, height: 42)]),
+                Region(muscle: .adduktoren, parts: [CGRect(x: 45, y: 92, width: 4, height: 26), CGRect(x: 51, y: 92, width: 4, height: 26)]),
+                Region(muscle: .waden, parts: [CGRect(x: 34, y: 140, width: 10, height: 30), CGRect(x: 56, y: 140, width: 10, height: 30)]),
+            ]
+        }
+        return [
+            Region(muscle: .obererRuecken, parts: [CGRect(x: 36, y: 27, width: 28, height: 18)]),
+            Region(muscle: .schulterHinten, parts: [CGRect(x: 22, y: 31, width: 13, height: 12), CGRect(x: 65, y: 31, width: 13, height: 12)]),
+            Region(muscle: .schulterSeite, parts: [CGRect(x: 16, y: 33, width: 7, height: 12), CGRect(x: 77, y: 33, width: 7, height: 12)]),
+            Region(muscle: .trizeps, parts: [CGRect(x: 17, y: 46, width: 10, height: 20), CGRect(x: 73, y: 46, width: 10, height: 20)]),
+            Region(muscle: .unterarme, parts: [CGRect(x: 16, y: 68, width: 10, height: 28), CGRect(x: 74, y: 68, width: 10, height: 28)]),
+            Region(muscle: .latissimus, parts: [CGRect(x: 33, y: 46, width: 13, height: 26), CGRect(x: 54, y: 46, width: 13, height: 26)]),
+            Region(muscle: .untererRuecken, parts: [CGRect(x: 43, y: 66, width: 14, height: 18)]),
+            Region(muscle: .gesaess, parts: [CGRect(x: 34, y: 86, width: 15, height: 16), CGRect(x: 51, y: 86, width: 15, height: 16)]),
+            Region(muscle: .beinbeuger, parts: [CGRect(x: 33, y: 104, width: 13, height: 32), CGRect(x: 54, y: 104, width: 13, height: 32)]),
+            Region(muscle: .waden, parts: [CGRect(x: 34, y: 140, width: 10, height: 30), CGRect(x: 56, y: 140, width: 10, height: 30)]),
+        ]
+    }
+}
+
+/// Rounded rectangles given in a 100 × 180 grid, scaled into the drawing rect.
+struct UnitShape: Shape {
+    var parts: [CGRect]
+    /// Corner radius relative to the shorter side (0.5 = capsule).
+    var radius: CGFloat = 0.42
+
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 100
+        let sy = rect.height / 180
+        var p = Path()
+        for r in parts {
+            let rr = CGRect(x: rect.minX + r.minX * sx, y: rect.minY + r.minY * sy, width: r.width * sx, height: r.height * sy)
+            let c = min(rr.width, rr.height) * radius
+            p.addRoundedRect(in: rr, cornerSize: CGSize(width: c, height: c), style: .continuous)
+        }
+        return p
+    }
+}
+
+// MARK: - Weekly sets
+
+struct WeeklySetsCard: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let sets = store.weeklyMuscleSets
+        let rows: [Muscle] = Muscle.allCases.filter { (sets[$0] ?? 0) > 0 }.sorted { (sets[$0] ?? 0) > (sets[$1] ?? 0) }
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader("Sätze pro Muskel", systemImage: "chart.bar.xaxis", insight: "Arbeitssätze der letzten sieben Tage, Nebenmuskeln zählen halb. Der Streifen markiert den Richtwert von 10 bis 20.")
+                ForEach(rows) { m in
+                    let n = sets[m] ?? 0
+                    HStack(spacing: 10) {
+                        Text(m.label).font(.subheadline).frame(width: 128, alignment: .leading).lineLimit(1)
+                        GeometryReader { geo in
+                            let w = geo.size.width
+                            let scale = { (v: Double) in CGFloat(min(v, 25) / 25) * w }
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.08))
+                                Rectangle().fill(Color.gym.opacity(0.18)).frame(width: scale(20) - scale(10)).offset(x: scale(10))
+                                Capsule().fill(Color.gym).frame(width: max(4, scale(n)))
+                            }
+                        }
+                        .frame(height: 10)
+                        Text(StrengthFormat.kg(n)).font(.subheadline.weight(.semibold)).monospacedDigit().frame(width: 34, alignment: .trailing)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(m.label)
+                    .accessibilityValue("\(StrengthFormat.kg(n)) Sätze, Richtwert 10 bis 20")
+                }
+            }
+            .card()
+        }
+    }
+}
+
+// MARK: - Strength curves
+
+struct LeadCurvesCard: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        let curves = store.leadCurves().filter { !$0.points.isEmpty }
+        VStack(alignment: .leading, spacing: 12) {
+            CardHeader("Kraftkurve", systemImage: "chart.line.uptrend.xyaxis",
+                       insight: curves.isEmpty
+                           ? "Sobald eine Leitübung erfasst ist, zeigt die Kurve ihr geschätztes Maximalgewicht (e1RM) über die Zeit."
+                           : "Geschätztes Maximalgewicht der Leitübungen aus dem schwersten Satz (Epley).")
+            if !curves.isEmpty {
+                Chart {
+                    ForEach(curves) { c in
+                        ForEach(Array(c.points.enumerated()), id: \.offset) { _, p in
+                            if let d = DayKey.date(p.date) {
+                                LineMark(x: .value("Datum", d), y: .value("e1RM", p.e1rm))
+                                    .foregroundStyle(by: .value("Übung", c.exercise.name))
+                                    .interpolationMethod(.monotone)
+                                PointMark(x: .value("Datum", d), y: .value("e1RM", p.e1rm))
+                                    .foregroundStyle(by: .value("Übung", c.exercise.name))
+                                    .symbolSize(24)
+                            }
+                        }
+                    }
+                }
+                .chartYScale(domain: .automatic(includesZero: false))
+                .chartYAxisLabel("kg")
+                .frame(height: 180)
+                .accessibilityLabel("Kraftkurve der Leitübungen")
+                ForEach(curves) { c in
+                    HStack {
+                        Text(c.exercise.name).font(.subheadline)
+                        Spacer(minLength: 8)
+                        if let last = c.points.last {
+                            Text("\(StrengthFormat.kg(last.e1rm)) kg").font(.subheadline.weight(.semibold)).monospacedDigit()
+                        }
+                        if let t = c.trend {
+                            Text("\(StatsFormat.signed(t)) %/Woche")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(t <= -1 ? Color.offTrack : t >= 0.5 ? Color.onTrack : .secondary)
+                                .monospacedDigit()
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        .card()
+    }
+}
+
+// MARK: - History
+
+struct WorkoutHistoryCard: View {
+    @Environment(Store.self) private var store
+    var onEdit: (Workout) -> Void
+    @State private var showAll = false
+
+    private func line(_ w: Workout) -> String {
+        var text = "\(w.workingSets) Sätze"
+        if let l = w.leadSet { text += " · \(l.exercise.name) \(StrengthFormat.set(l.set))" }
+        return text
+    }
+
+    var body: some View {
+        let list = store.sortedWorkouts.filter { $0.date < store.today }
+        if !list.isEmpty {
+            let shown = showAll ? list : Array(list.prefix(5))
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader("Frühere Trainings", systemImage: "clock.arrow.circlepath")
+                ForEach(shown) { w in
+                    Button { onEdit(w) } label: {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(Format.dayTitle(w.date)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                            Spacer(minLength: 8)
+                            Text(line(w))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    if w.id != shown.last?.id { Divider() }
+                }
+                if list.count > 5 {
+                    Button(showAll ? "Weniger anzeigen" : "Alle \(list.count) anzeigen") { withAnimation(.smooth) { showAll.toggle() } }
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .card()
+        }
+    }
+}
+
+// MARK: - Editor
+
+struct WorkoutEditor: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State var workout: Workout
+    let isNew: Bool
+    @State private var picking = false
+    @State private var confirmDelete = false
+
+    /// An exercise with the sets of last time, so only the difference needs typing.
+    static func prefilled(_ ex: Exercise, store: Store, day: String) -> WorkoutExercise {
+        if let prev = StrengthStats.previous(store.state.workouts, exerciseId: ex.id, before: day) {
+            return WorkoutExercise(exercise: ex, machine: prev.exercise.machine, setting: prev.exercise.setting, sets: prev.exercise.sets)
+        }
+        return WorkoutExercise(exercise: ex, sets: [WorkoutSet(kg: 0, reps: ex.repRange.lowerBound)])
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    DatePicker("Tag", selection: Binding(get: { DayKey.date(workout.date) ?? Date() }, set: { workout.date = DayKey.key(for: $0) }),
+                               in: ...Date(), displayedComponents: .date)
+                    Stepper(workout.minutes.map { "Dauer \($0) Minuten" } ?? "Dauer offen", value: Binding(get: { workout.minutes ?? 0 }, set: { workout.minutes = $0 == 0 ? nil : $0 }), in: 0...240, step: 5)
+                    if let lead = workout.lead.flatMap(store.exercise) {
+                        Label("Leitübung: \(lead.name). Ihr schwerster Satz zählt für die Kraftkurve.", systemImage: "star.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        if !workout.exercises.contains(where: { $0.exerciseId == lead.id }) {
+                            Button("Leitübung hinzufügen") {
+                                workout.exercises.insert(WorkoutEditor.prefilled(lead, store: store, day: workout.date), at: 0)
+                            }
+                        }
+                    }
+                }
+                ForEach($workout.exercises) { $ex in
+                    ExerciseSection(exercise: $ex, day: workout.date, isLead: ex.exerciseId == workout.lead) {
+                        workout.exercises.removeAll { $0.id == ex.id }
+                    }
+                }
+                Section {
+                    Button {
+                        picking = true
+                    } label: {
+                        Label("Übung hinzufügen", systemImage: "plus.circle.fill")
+                    }
+                    TextField("Notiz zum Training", text: Binding(get: { workout.notes ?? "" }, set: { workout.notes = $0.isEmpty ? nil : $0 }), axis: .vertical)
+                }
+                if !isNew {
+                    Section {
+                        Button("Training löschen", role: .destructive) { confirmDelete = true }
+                    }
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(isNew ? "Training" : Format.dayTitle(workout.date))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sichern") {
+                        store.saveWorkout(workout)
+                        dismiss()
+                    }
+                    .disabled(workout.exercises.allSatisfy { $0.workingSets.isEmpty })
+                }
+            }
+            .sheet(isPresented: $picking) {
+                ExercisePicker { ex in
+                    workout.exercises.append(WorkoutEditor.prefilled(ex, store: store, day: workout.date))
+                }
+                .environment(store)
+            }
+            .confirmationDialog("Training löschen?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Löschen", role: .destructive) {
+                    store.deleteWorkout(workout)
+                    dismiss()
+                }
+            } message: {
+                Text("Die Notiz im Vault kommt in den Papierkorb.")
+            }
+        }
+    }
+}
+
+struct ExerciseSection: View {
+    @Environment(Store.self) private var store
+    @Binding var exercise: WorkoutExercise
+    let day: String
+    let isLead: Bool
+    var onRemove: () -> Void
+
+    var body: some View {
+        let lib = store.exercise(exercise.exerciseId)
+        let prev = StrengthStats.previous(store.state.workouts, exerciseId: exercise.exerciseId, before: day)
+        Section {
+            TextField("Maschine oder Variante, z. B. Gym80", text: Binding(get: { exercise.machine ?? "" }, set: { exercise.machine = $0.isEmpty ? nil : $0 }))
+            TextField("Einstellung, z. B. Sitz 4", text: Binding(get: { exercise.setting ?? "" }, set: { exercise.setting = $0.isEmpty ? nil : $0 }))
+            if let prev {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Letztes Mal (\(Format.dayTitle(prev.date))): \(prev.exercise.workingSets.map(StrengthFormat.set).joined(separator: ", "))")
+                    if let lib, let s = StrengthStats.suggestion(last: prev.exercise, exercise: lib) {
+                        Text(s.text)
+                    }
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            }
+            ForEach(exercise.sets.indices, id: \.self) { i in
+                // A guarded binding: a row that is being deleted must not read past the end.
+                SetRow(index: i, set: Binding(get: { i < exercise.sets.count ? exercise.sets[i] : WorkoutSet(kg: 0, reps: 0) },
+                                              set: { if i < exercise.sets.count { exercise.sets[i] = $0 } }),
+                       warmupCount: exercise.sets.prefix(i).filter(\.warmup).count)
+            }
+            .onDelete { exercise.sets.remove(atOffsets: $0) }
+            HStack {
+                Button {
+                    let last = exercise.sets.last ?? WorkoutSet(kg: 0, reps: lib?.repRange.lowerBound ?? 8)
+                    exercise.sets.append(WorkoutSet(kg: last.kg, reps: last.reps))
+                } label: {
+                    Label("Satz", systemImage: "plus")
+                }
+                .buttonStyle(.borderless)
+                Spacer()
+                Button(role: .destructive, action: onRemove) {
+                    Label("Übung entfernen", systemImage: "trash")
+                        .labelStyle(.iconOnly)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("\(exercise.name) entfernen")
+            }
+        } header: {
+            HStack(spacing: 6) {
+                Text(exercise.name)
+                if isLead { Image(systemName: "star.fill").foregroundStyle(.yellow).accessibilityLabel("Leitübung") }
+                Spacer()
+                Text(exercise.equipment.label).textCase(nil)
+            }
+        } footer: {
+            Text(([exercise.primary.map(\.label).joined(separator: ", ")] + (exercise.secondary.isEmpty ? [] : ["daneben " + exercise.secondary.map(\.label).joined(separator: ", ")])).joined(separator: "; "))
+        }
+    }
+}
+
+struct SetRow: View {
+    let index: Int
+    @Binding var set: WorkoutSet
+    let warmupCount: Int
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(set.warmup ? "A" : "\(index + 1 - warmupCount)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(set.warmup ? .secondary : .primary)
+                .frame(width: 22)
+                .accessibilityLabel(set.warmup ? "Aufwärmsatz" : "Satz \(index + 1 - warmupCount)")
+            TextField("kg", value: $set.kg, format: .number.precision(.fractionLength(0...2)))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 64)
+                .accessibilityLabel("Gewicht in Kilogramm")
+            Text("kg ×").foregroundStyle(.secondary)
+            TextField("Wdh.", value: $set.reps, format: .number)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 40)
+                .accessibilityLabel("Wiederholungen")
+            Spacer(minLength: 4)
+            Toggle("Aufwärmen", isOn: $set.warmup)
+                .toggleStyle(.button)
+                .labelStyle(.titleOnly)
+                .font(.caption)
+                .controlSize(.small)
+        }
+        .monospacedDigit()
+    }
+}
+
+struct ExercisePicker: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    var onPick: (Exercise) -> Void
+    @State private var query = ""
+    @State private var creating = false
+
+    var body: some View {
+        let list = ExerciseLibrary.search(query, custom: store.state.customExercises)
+        NavigationStack {
+            List {
+                Section {
+                    Button { creating = true } label: { Label("Eigene Übung oder Maschine", systemImage: "plus") }
+                }
+                ForEach(groups(list)) { g in
+                    Section(g.id) {
+                        ForEach(g.items) { e in
+                            Button {
+                                onPick(e)
+                                dismiss()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(e.name).foregroundStyle(.primary)
+                                    Text("\(e.equipment.label) · \(e.primary.map(\.label).joined(separator: ", "))").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .searchable(text: $query, prompt: "Übung, Gerät oder Muskel")
+            .navigationTitle("Übung")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Abbrechen", role: .cancel) { dismiss() } } }
+            .sheet(isPresented: $creating) {
+                CustomExerciseSheet { e in
+                    onPick(e)
+                    dismiss()
+                }
+                .environment(store)
+            }
+        }
+    }
+
+    struct ExerciseGroup: Identifiable {
+        var id: String
+        var items: [Exercise]
+    }
+
+    /// Grouped by the first primary muscle, in the order of the body map.
+    private func groups(_ list: [Exercise]) -> [ExerciseGroup] {
+        var out: [ExerciseGroup] = []
+        let custom = list.filter { $0.id.hasPrefix("eigene-") }
+        if !custom.isEmpty { out.append(ExerciseGroup(id: "Eigene", items: custom)) }
+        for m in Muscle.allCases {
+            let items = list.filter { !$0.id.hasPrefix("eigene-") && $0.primary.first == m }
+            if !items.isEmpty { out.append(ExerciseGroup(id: m.label, items: items)) }
+        }
+        return out
+    }
+}
+
+struct CustomExerciseSheet: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    var onCreate: (Exercise) -> Void
+    @State private var name = ""
+    @State private var equipment: Equipment = .maschine
+    @State private var primary: Set<Muscle> = []
+    @State private var secondary: Set<Muscle> = []
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name, z. B. Brustpresse sitzend", text: $name)
+                    Picker("Gerät", selection: $equipment) {
+                        ForEach(Equipment.allCases, id: \.self) { Text($0.label).tag($0) }
+                    }
+                }
+                Section("Hauptmuskeln") {
+                    ForEach(Muscle.allCases) { m in
+                        Toggle(m.label, isOn: Binding(get: { primary.contains(m) }, set: { on in
+                            if on { primary.insert(m); secondary.remove(m) } else { primary.remove(m) }
+                        }))
+                    }
+                }
+                Section("Daneben beansprucht") {
+                    ForEach(Muscle.allCases.filter { !primary.contains($0) }) { m in
+                        Toggle(m.label, isOn: Binding(get: { secondary.contains(m) }, set: { on in
+                            if on { secondary.insert(m) } else { secondary.remove(m) }
+                        }))
+                    }
+                }
+            }
+            .navigationTitle("Eigene Übung")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Abbrechen", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Anlegen") {
+                        let e = store.addCustomExercise(name: name.trimmingCharacters(in: .whitespaces), equipment: equipment,
+                                                        primary: Muscle.allCases.filter { primary.contains($0) },
+                                                        secondary: Muscle.allCases.filter { secondary.contains($0) })
+                        onCreate(e)
+                        dismiss()
+                    }
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || primary.isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Regulator and measured use (Fitness › Gewicht)
+
+struct RegulatorCard: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if let advice = store.regulatorAdvice() {
+            VStack(alignment: .leading, spacing: 12) {
+                CardHeader("Wochenregler", systemImage: "dial.medium", insight: advice.text)
+                if advice.kcal != 0 || advice.proteinPerKg != nil {
+                    HStack(spacing: 10) {
+                        Button("Übernehmen") { withAnimation(.smooth) { store.answerRegulator(advice, accept: true) } }
+                            .buttonStyle(.borderedProminent)
+                        Button("Nicht jetzt") { withAnimation(.smooth) { store.answerRegulator(advice, accept: false) } }
+                            .buttonStyle(.bordered)
+                    }
+                } else {
+                    Button("Verstanden") { withAnimation(.smooth) { store.answerRegulator(advice, accept: false) } }
+                        .buttonStyle(.bordered)
+                }
+                Text("Kommt sonntags. Grundlage sind der geglättete Gewichtstrend der letzten drei Wochen und die Kraftkurve der Leitübungen; nichts ändert sich ohne dein Tippen.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .card()
+            .transition(.opacity)
+        }
+    }
+}
+
+struct MeasuredExpenditureCard: View {
+    @Environment(Store.self) private var store
+
+    var body: some View {
+        if let m = store.measuredExpenditure() {
+            let formula = store.targets(for: store.today).map { $0.tdee }
+            VStack(alignment: .leading, spacing: 10) {
+                CardHeader("Realer Umsatz", systemImage: "flame", insight: sentence(m, formula: formula))
+                HStack(alignment: .firstTextBaseline) {
+                    Text("\(NutritionFormat.kcal(m.kcal)) kcal").font(.title2.weight(.bold)).monospacedDigit()
+                    Text("pro Tag").font(.subheadline).foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    if let formula {
+                        Text("Formel \(NutritionFormat.kcal(formula))").font(.subheadline).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                Text("Aus \(m.loggedDays) erfassten Tagen der letzten \(m.windowDays) und dem Gewichtstrend. Lückenhaft erfasste Tage machen den Wert zu niedrig.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .card()
+        }
+    }
+
+    private func sentence(_ m: MeasuredExpenditure, formula: Double?) -> String {
+        let rate = "\(StatsFormat.signed(m.weeklyRate)) kg pro Woche bei \(NutritionFormat.kcal(m.intake)) kcal im Schnitt."
+        guard let f = formula else { return rate }
+        let diff = m.kcal - f
+        if abs(diff) < 100 { return "\(rate) Formel und Messung liegen nah beieinander." }
+        return "\(rate) Dein Körper verbraucht etwa \(NutritionFormat.kcal(abs(diff))) kcal \(diff > 0 ? "mehr" : "weniger") als die Formel annimmt."
+    }
+}
+
+// MARK: - Settings
+
+struct GymSettingsSection: View {
+    @Environment(Store.self) private var store
+    @Binding var settings: AppSettings
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                LeadListEditor(leads: $settings.gymLeads)
+                    .environment(store)
+            } label: {
+                LabeledContent("Leitübungen", value: settings.gymLeads.compactMap { store.exercise($0)?.name }.joined(separator: ", "))
+            }
+        } header: {
+            Text("Gym")
+        } footer: {
+            Text("Die Leitübungen wechseln sich ab, eine pro Training. Ihr schwerster Satz zeichnet die Kraftkurve, die sonntags in den Wochenregler eingeht.")
+        }
+    }
+}
+
+struct LeadListEditor: View {
+    @Environment(Store.self) private var store
+    @Binding var leads: [String]
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(leads, id: \.self) { id in
+                    Text(store.exercise(id)?.name ?? id)
+                }
+                .onDelete { leads.remove(atOffsets: $0) }
+                .onMove { leads.move(fromOffsets: $0, toOffset: $1) }
+            } footer: {
+                Text("Wischen zum Entfernen, halten und ziehen zum Sortieren.")
+            }
+            Section("Hinzufügen") {
+                ForEach(store.allExercises.filter { !leads.contains($0.id) }) { e in
+                    Button {
+                        leads.append(e.id)
+                    } label: {
+                        HStack {
+                            Text(e.name).foregroundStyle(.primary)
+                            Spacer()
+                            if e.compound { Text("Grundübung").font(.caption).foregroundStyle(.secondary) }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Leitübungen")
+        .toolbar { EditButton() }
+    }
+}

@@ -237,6 +237,10 @@ public struct Snapshot: Codable, Sendable {
     public var foodDays: [SnapshotFoodDay]
     public var profile: BodyProfile?
     public var schoolOverrides: [SchoolOverride]
+    /// Experiment notes of the Labor (plugin 1.5, feature "labor").
+    public var experiments: [Experiment]
+    /// Gym trainings of the last months (plugin 1.5, feature "gym").
+    public var workouts: [Workout]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -255,6 +259,8 @@ public struct Snapshot: Codable, Sendable {
         foodDays = (try? c.decode([SnapshotFoodDay].self, forKey: .foodDays)) ?? []
         profile = (try? c.decodeIfPresent(BodyProfile.self, forKey: .profile)) ?? nil
         schoolOverrides = (try? c.decode([SchoolOverride].self, forKey: .schoolOverrides)) ?? []
+        experiments = (try? c.decode([Experiment].self, forKey: .experiments)) ?? []
+        workouts = (try? c.decode([Workout].self, forKey: .workouts)) ?? []
     }
 }
 
@@ -296,6 +302,8 @@ public struct OutgoingEvent: Codable, Hashable, Sendable, Identifiable {
         case "food.day": return "food"
         case "profile.set": return "profile"
         case "appointment.patch", "school.override": return "planner"
+        case "experiment.set": return "labor"
+        case "workout.set": return "gym"
         case "appointment.add":
             // An older plugin would write a weekly lecture as a single e-mail appointment.
             return fields["recur"] != nil || fields["category"] != nil || fields["subject"] != nil ? "planner" : nil
@@ -475,6 +483,26 @@ public enum EventFactory {
         var f: [String: Any] = ["profile": jsonValue(profile)]
         if let summary, !summary.isEmpty { f["summary"] = summary }
         return make("profile.set", f, now: now, id: id)
+    }
+
+    /// Creates or rewrites an experiment note (found by tagwerk_id, else by path); the whole state goes along.
+    public static func experimentSet(_ e: Experiment, now: Date = Date(), id: String = UUID().uuidString.lowercased()) -> OutgoingEvent {
+        var f: [String: Any] = ["experiment": jsonValue(e)]
+        if let path = e.path { f["path"] = path }
+        if let x = e.experimentId { f["experimentId"] = x }
+        return make("experiment.set", f, now: now, id: id)
+    }
+
+    /// Creates, rewrites or deletes the note of one training in the gym folder.
+    public static func workoutSet(_ w: Workout, deleted: Bool = false, now: Date = Date(), id: String = UUID().uuidString.lowercased()) -> OutgoingEvent {
+        var f: [String: Any] = ["workoutId": w.workoutId, "date": w.date]
+        if let path = w.path { f["path"] = path }
+        if deleted {
+            f["deleted"] = true
+        } else {
+            f["workout"] = jsonValue(w)
+        }
+        return make("workout.set", f, now: now, id: id)
     }
 
     /// Plaintext of one inbox file.

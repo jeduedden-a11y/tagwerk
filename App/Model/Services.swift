@@ -29,7 +29,14 @@ enum Notifier {
     static let weeklyID = "tw.weekly"
 
     /// `weekly`: the Bilanz so far, when the app plans on the Sunday itself; other Sundays get a general line.
-    static func reschedule(state: AppState, overdue: Int, weekly: String? = nil) async {
+    /// One morning notification of the Labor: the lots of that day.
+    struct LotNote {
+        var day: String
+        var title: String
+        var body: String
+    }
+
+    static func reschedule(state: AppState, overdue: Int, weekly: String? = nil, sprints: [FreeWindow] = [], lots: [LotNote] = []) async {
         let center = UNUserNotificationCenter.current()
         guard await isAuthorized() else { return }
         let pending = await center.pendingNotificationRequests()
@@ -75,6 +82,48 @@ enum Notifier {
             }
         }
 
+        // Labor: the lot of the day in the morning, a week ahead.
+        if state.settings.lotReminder {
+            for lot in lots {
+                guard let comps = components(day: lot.day, minutes: state.settings.lotMinutes),
+                      let fire = Calendar.current.date(from: comps), fire > now else { continue }
+                let content = UNMutableNotificationContent()
+                content.title = lot.title
+                content.body = lot.body
+                content.sound = .default
+                content.threadIdentifier = "tagwerk.labor"
+                requests.append(UNNotificationRequest(identifier: "\(lotID).\(lot.day)", content: content,
+                                                      trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            }
+        }
+
+        // Freistunden-Sprint: at the start of each free window of today and tomorrow.
+        for w in sprints.prefix(8) {
+            guard let comps = components(day: w.date, minutes: w.start),
+                  let fire = Calendar.current.date(from: comps), fire > now else { continue }
+            let content = UNMutableNotificationContent()
+            content.title = "\(w.reason): \(w.minutes) Minuten frei"
+            content.body = w.next.map { "Bis \($0). Tippen, um eine Aufgabe für die Lücke zu wählen." } ?? "Tippen, um eine Aufgabe für die Lücke zu wählen."
+            content.sound = .default
+            content.threadIdentifier = "tagwerk.sprint"
+            content.categoryIdentifier = sprintCategory
+            content.userInfo = ["date": w.date, "start": w.start, "end": w.end, "reason": w.reason, "next": w.next ?? ""]
+            requests.append(UNNotificationRequest(identifier: "\(sprintID).\(w.id)", content: content,
+                                                  trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+        }
+        // The turning point of the running sprint, if it has not been started.
+        if let s = state.activeSprint, s.startedAt == nil, !s.declined,
+           let comps = components(day: s.date, minutes: s.window.turnPoint), let fire = Calendar.current.date(from: comps), fire > now {
+            let content = UNMutableNotificationContent()
+            content.title = "Umkehrpunkt"
+            content.body = "\(s.taskTitle) ist noch nicht begonnen. Jetzt starten oder die Lücke bewusst lassen?"
+            content.sound = .default
+            content.threadIdentifier = "tagwerk.sprint"
+            content.categoryIdentifier = sprintTurnCategory
+            requests.append(UNNotificationRequest(identifier: SprintSignal.turnNotificationID(s.windowId), content: content,
+                                                  trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+        }
+
         let horizon = DayKey.adding(45, to: today)
         for t in state.tasks where !t.completed {
             guard let due = t.date, due >= today, due <= horizon else { continue }
@@ -113,6 +162,13 @@ extension Notifier {
     static let openDigestAction = "tw.digest.open"
     static let openSuggestionsAction = "tw.digest.suggestions"
 
+    static let lotID = "tw.los"
+    static let sprintID = "tw.sprint"
+    static let sprintCategory = "tw.sprint"
+    static let sprintTurnCategory = "tw.sprint.turn"
+    static let sprintStartAction = "tw.sprint.start"
+    static let sprintDeclineAction = "tw.sprint.decline"
+
     /// The buttons under a long-pressed digest; registered once at launch.
     static func registerCategories() {
         let open = UNNotificationAction(identifier: openDigestAction, title: "Resümee öffnen", options: [.foreground],
@@ -123,7 +179,13 @@ extension Notifier {
                                            hiddenPreviewsBodyPlaceholder: "Postfach-Resümee", options: [])
         let withSuggestions = UNNotificationCategory(identifier: digestCategoryWithSuggestions, actions: [open, suggestions], intentIdentifiers: [],
                                                      hiddenPreviewsBodyPlaceholder: "Postfach-Resümee", options: [])
-        UNUserNotificationCenter.current().setNotificationCategories([plain, withSuggestions])
+        let start = UNNotificationAction(identifier: sprintStartAction, title: "Jetzt starten", options: [.foreground],
+                                         icon: UNNotificationActionIcon(systemImageName: "play.fill"))
+        let decline = UNNotificationAction(identifier: sprintDeclineAction, title: "Bewusst nicht", options: [],
+                                           icon: UNNotificationActionIcon(systemImageName: "hand.raised"))
+        let sprint = UNNotificationCategory(identifier: sprintCategory, actions: [], intentIdentifiers: [], options: [])
+        let turn = UNNotificationCategory(identifier: sprintTurnCategory, actions: [start, decline], intentIdentifiers: [], options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([plain, withSuggestions, sprint, turn])
     }
 
     /// Sound and a normal interruption only when something important came in; otherwise the digest arrives quietly.
@@ -202,7 +264,10 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
     static let shared = NotificationRouter()
 
     enum Route {
-        case digest, suggestions, balance, weight, run
+        case digest, suggestions, balance, weight, run, labor
+        /// A free window starts: choose the task.
+        case sprint(FreeWindow)
+        case sprintBegin, sprintDecline
     }
 
     private var pending: Route?
@@ -230,7 +295,20 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         let id = response.notification.request.identifier
         let action = response.actionIdentifier
         let r: Route?
-        if action == Notifier.openSuggestionsAction {
+        let info = response.notification.request.content.userInfo
+        if action == Notifier.sprintStartAction {
+            r = .sprintBegin
+        } else if action == Notifier.sprintDeclineAction {
+            r = .sprintDecline
+        } else if id.hasPrefix(Notifier.sprintID + ".turn") && action != UNNotificationDismissActionIdentifier {
+            r = .sprintBegin
+        } else if id.hasPrefix(Notifier.sprintID + "."), action != UNNotificationDismissActionIdentifier,
+                  let date = info["date"] as? String, let start = info["start"] as? Int, let end = info["end"] as? Int {
+            let next = (info["next"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            r = .sprint(FreeWindow(date: date, start: start, end: end, reason: info["reason"] as? String ?? "Freistunde", next: next))
+        } else if id.hasPrefix(Notifier.lotID) && action != UNNotificationDismissActionIdentifier {
+            r = .labor
+        } else if action == Notifier.openSuggestionsAction {
             r = .suggestions
         } else if id.hasPrefix(Notifier.digestID) && action != UNNotificationDismissActionIdentifier {
             r = .digest

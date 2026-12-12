@@ -7,6 +7,9 @@ import { FEATURES, isDate, isTime, SCHEMA } from "./protocol";
 import type { ApplyContext } from "./apply";
 import { localDate } from "./apply";
 import type { Frontmatter } from "./vault";
+import { parseExperiment, type Experiment } from "./labor";
+import { findGymBlock, type Workout } from "./gym";
+import { DEFAULT_FITNESS_FOLDERS } from "./apply";
 
 export interface SnapshotOptions {
   snapshotDays: number;
@@ -187,6 +190,29 @@ export async function buildSnapshot(ctx: ApplyContext, opts: SnapshotOptions): P
     schoolOverrides = parseSchoolNote(await ctx.vault.read(schoolPath)).filter((o) => o.date >= from);
   }
 
+  // Labor: every experiment note (plugin 1.5)
+  const experiments: Experiment[] = [];
+  const expFolder = ctx.folders.experimentsFolder ?? DEFAULT_FITNESS_FOLDERS.experimentsFolder;
+  for (const path of await ctx.vault.list(expFolder)) {
+    const { fm } = await parse(ctx, path);
+    const e = parseExperiment(path, fm);
+    if (e) experiments.push(e);
+  }
+  experiments.sort((a, b) => b.start.localeCompare(a.start));
+
+  // Gym: trainings of the last half year, from the data comment in each note
+  const gymCutoff = localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 183));
+  const workouts: Workout[] = [];
+  for (const path of await ctx.vault.list(ctx.folders.gymFolder ?? DEFAULT_FITNESS_FOLDERS.gymFolder)) {
+    const stem = basename(path).slice(0, 10);
+    if (!isDate(stem) || stem < gymCutoff) continue;
+    const { fm, body } = await parse(ctx, path);
+    const block = findGymBlock(body);
+    if (!block?.workout) continue;
+    workouts.push({ ...block.workout, workoutId: str(fm.tagwerk_id) ?? block.workout.workoutId, path });
+  }
+  workouts.sort((a, b) => a.date.localeCompare(b.date));
+
   return {
     schema: SCHEMA,
     generatedAt: now.toISOString(),
@@ -203,6 +229,8 @@ export async function buildSnapshot(ctx: ApplyContext, opts: SnapshotOptions): P
     foodDays,
     profile,
     schoolOverrides,
+    experiments,
+    workouts,
   };
 }
 

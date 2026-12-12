@@ -339,6 +339,20 @@ struct AppSettings: Codable, Hashable {
     var digestUseClaude = false
     /// Laufen: an optional weekly goal in kilometres, 0 = none.
     var runWeeklyGoalKm = 0.0
+    /// Labor: the morning notification with the day's lot.
+    var lotReminder = true
+    var lotMinutes = 6 * 60 + 45
+    /// Which data the suspicion search reads (Insights.groups).
+    var insightGroups: [String] = Insights.groups
+    /// Freistunden-Sprint: notification at the start of a free window, from this length on.
+    var sprintEnabled = true
+    var sprintMinMinutes = 30
+    /// Also the afternoon after the last lesson, until 18 o'clock.
+    var sprintAfterSchool = false
+    /// First day of the current trial run; windows before it are not counted.
+    var sprintSince: String?
+    /// Gym: the lead lifts that rotate, one per training.
+    var gymLeads: [String] = ExerciseLibrary.defaultLeads
 
     init() {}
 
@@ -371,7 +385,88 @@ struct AppSettings: Codable, Hashable {
         digestAccounts = c.value(.digestAccounts, d.digestAccounts)
         digestUseClaude = c.value(.digestUseClaude, d.digestUseClaude)
         runWeeklyGoalKm = c.value(.runWeeklyGoalKm, d.runWeeklyGoalKm)
+        lotReminder = c.value(.lotReminder, d.lotReminder)
+        lotMinutes = c.value(.lotMinutes, d.lotMinutes)
+        insightGroups = c.value(.insightGroups, d.insightGroups)
+        sprintEnabled = c.value(.sprintEnabled, d.sprintEnabled)
+        sprintMinMinutes = c.value(.sprintMinMinutes, d.sprintMinMinutes)
+        sprintAfterSchool = c.value(.sprintAfterSchool, d.sprintAfterSchool)
+        sprintSince = c.optional(.sprintSince)
+        gymLeads = c.value(.gymLeads, d.gymLeads)
     }
+}
+
+/// One free window of the Freistunden-Sprint and how it ended; kept on this device for the trial run.
+struct SprintRecord: Codable, Hashable, Identifiable {
+    var id: String
+    var date: String
+    var start: Int
+    var end: Int
+    var reason: String
+    var taskTitle: String?
+    var outcome: SprintOutcome
+
+    init(id: String, date: String, start: Int, end: Int, reason: String, taskTitle: String?, outcome: SprintOutcome) {
+        self.id = id
+        self.date = date
+        self.start = start
+        self.end = end
+        self.reason = reason
+        self.taskTitle = taskTitle
+        self.outcome = outcome
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        date = c.value(.date, "")
+        start = c.value(.start, 0)
+        end = c.value(.end, 0)
+        reason = c.value(.reason, "Freistunde")
+        taskTitle = c.optional(.taskTitle)
+        outcome = c.value(.outcome, .verstrichen)
+    }
+}
+
+/// The window that is running now, with the task chosen for it.
+struct ActiveSprint: Codable, Hashable {
+    var windowId: String
+    var date: String
+    var start: Int
+    var end: Int
+    var reason: String
+    var next: String?
+    var taskId: String?
+    var taskTitle: String
+    var startedAt: Date?
+    var declined = false
+
+    init(window: FreeWindow, taskId: String?, taskTitle: String) {
+        windowId = window.id
+        date = window.date
+        start = window.start
+        end = window.end
+        reason = window.reason
+        next = window.next
+        self.taskId = taskId
+        self.taskTitle = taskTitle
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        windowId = try c.decode(String.self, forKey: .windowId)
+        date = c.value(.date, "")
+        start = c.value(.start, 0)
+        end = c.value(.end, 0)
+        reason = c.value(.reason, "Freistunde")
+        next = c.optional(.next)
+        taskId = c.optional(.taskId)
+        taskTitle = c.value(.taskTitle, "Aufgabe")
+        startedAt = c.optional(.startedAt)
+        declined = c.value(.declined, false)
+    }
+
+    var window: FreeWindow { FreeWindow(date: date, start: start, end: end, reason: reason, next: next) }
 }
 
 struct AppState: Codable {
@@ -421,6 +516,19 @@ struct AppState: Codable {
     var kcalAdjustments: [String: Double] = [:]
     /// The day the calorie suggestion was put aside.
     var kcalHintDismissed: String?
+    /// Labor (plugin 1.5): experiment notes, and changes the vault has not acknowledged yet.
+    var experiments: [Experiment] = []
+    var experimentPending: [String: PendingMark] = [:]
+    /// Gym (plugin 1.5): trainings of the last months, own exercises.
+    var workouts: [Workout] = []
+    var workoutPending: [String: PendingMark] = [:]
+    var deletedWorkouts: [String: PendingMark] = [:]
+    var customExercises: [Exercise] = []
+    /// Freistunden-Sprint: finished windows (trial run) and the one running now; only on this device.
+    var sprintLog: [SprintRecord] = []
+    var activeSprint: ActiveSprint?
+    /// Monday of the week whose Sunday suggestion of the regulator was answered.
+    var regulatorHandledWeek: String?
 
     init() {}
 
@@ -463,5 +571,14 @@ struct AppState: Codable {
         mutedSenders = c.value(.mutedSenders, [])
         kcalAdjustments = c.value(.kcalAdjustments, [:])
         kcalHintDismissed = c.optional(.kcalHintDismissed)
+        experiments = c.value(.experiments, [])
+        experimentPending = c.value(.experimentPending, [:])
+        workouts = c.value(.workouts, [])
+        workoutPending = c.value(.workoutPending, [:])
+        deletedWorkouts = c.value(.deletedWorkouts, [:])
+        customExercises = c.value(.customExercises, [])
+        sprintLog = c.value(.sprintLog, [])
+        activeSprint = c.optional(.activeSprint)
+        regulatorHandledWeek = c.optional(.regulatorHandledWeek)
     }
 }

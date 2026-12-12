@@ -297,7 +297,9 @@ struct WeightPage: View {
     var body: some View {
         WeightTrendCard()
         WeightStatsCard()
-        WeightCalorieCard()
+        // Sundays: one suggestion from weight trend and strength curves (GymViews.swift), confirmed by hand.
+        RegulatorCard()
+        MeasuredExpenditureCard()
         WeightEntriesCard()
     }
 }

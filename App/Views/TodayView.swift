@@ -42,8 +42,15 @@ struct TodayView: View {
                             DigestCard()
                                 .transition(.move(edge: .top).combined(with: .opacity))
                         }
+                        // Until the day is rated: what to expect and what moves it (Labor).
+                        if key == store.today && day.rating == nil {
+                            OutlookCard()
+                        }
                         RatingCard(dayKey: key)
                         HabitGrid(dayKey: key)
+                        if !store.lots(on: key).isEmpty {
+                            ExperimentDayCard(dayKey: key)
+                        }
                         if key == store.today {
                             BalanceTeaserCard()
                         }
@@ -85,15 +92,6 @@ struct TodayView: View {
             // Inline: a large title would sit under the week bar's scroll edge effect and blur.
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                if sizeClass == .compact {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            store.showHistory = true
-                        } label: {
-                            Label("Verlauf", systemImage: "chart.bar.fill")
-                        }
-                    }
-                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showSettings = true
@@ -101,9 +99,6 @@ struct TodayView: View {
                         Label("Einstellungen", systemImage: "gearshape")
                     }
                 }
-            }
-            .navigationDestination(isPresented: $store.showHistory) {
-                HistoryContent(showSettings: $showSettings)
             }
         }
     }

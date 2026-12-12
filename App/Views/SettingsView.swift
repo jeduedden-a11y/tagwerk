@@ -30,7 +30,9 @@ struct SettingsView: View {
                 digestSection
                 mutedSection
                 untisSection
-                notesSection
+                LaborSettingsSection(settings: $draft)
+                SprintSettingsSection(settings: $draft)
+                GymSettingsSection(settings: $draft)
                 calendarSection
                 notificationSection
                 shortcutsSection
@@ -448,6 +450,12 @@ struct SettingsView: View {
         draft.github.owner = draft.github.owner.trimmingCharacters(in: .whitespaces)
         draft.github.repo = draft.github.repo.trimmingCharacters(in: .whitespaces)
         saveUntis()
+        // Switched on again: a new trial run of the sprint.
+        if draft.sprintEnabled && !store.state.settings.sprintEnabled {
+            store.state.sprintLog = []
+            draft.sprintSince = store.today
+        }
+        if draft.insightGroups != store.state.settings.insightGroups { store.insightCache = nil }
         store.state.settings = draft
         if !token.isEmpty { store.keychain.set(token.trimmingCharacters(in: .whitespacesAndNewlines), for: SecretKey.githubToken) }
         if !passphrase.isEmpty { store.keychain.set(passphrase, for: SecretKey.passphrase) }

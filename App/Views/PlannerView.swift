@@ -110,6 +110,7 @@ struct PlannerView: View {
     @State private var draft: PlannerDraft?
     @State private var showList = false
     @State private var showMessages = false
+    @State private var quickAdd = false
 
     private var isWeek: Bool { weekMode ?? (sizeClass == .regular) }
 
@@ -125,7 +126,8 @@ struct PlannerView: View {
                         withAnimation(.smooth) { weekMode = false }
                     })
                 } else {
-                    PlannerDayView(day: store.plannerDay, showSettings: $showSettings, onSelect: { selected = $0 })
+                    PlannerDayView(day: store.plannerDay, showSettings: $showSettings, onSelect: { selected = $0 },
+                                   onCreate: { minutes in draft = newDraft(.termin, at: minutes) })
                 }
             }
             .background { PlannerStyle.backdrop }
@@ -151,6 +153,13 @@ struct PlannerView: View {
                 UntisMessagesView()
                     .environment(store)
             }
+            .sheet(isPresented: $quickAdd) {
+                QuickAddSheet(day: store.plannerDay) { d in
+                    quickAdd = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { draft = d }
+                }
+                .environment(store)
+            }
             .task(id: store.plannerDay) { await store.refreshUntis(around: store.plannerDay) }
         }
     }
@@ -167,9 +176,24 @@ struct PlannerView: View {
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             Menu {
+                Button { quickAdd = true } label: { Label("Schnell eingeben", systemImage: "text.cursor") }
+                Divider()
                 Button { draft = newDraft(.termin) } label: { Label("Termin", systemImage: "calendar.badge.plus") }
                 Button { draft = newDraft(.uni) } label: { Label("Uni-Veranstaltung", systemImage: "graduationcap") }
                 Button { draft = newDraft(.klausur) } label: { Label("Klausur", systemImage: "pencil.and.list.clipboard") }
+                let templates = store.plannerTemplates
+                if !templates.isEmpty {
+                    Divider()
+                    Menu {
+                        ForEach(templates) { t in
+                            Button { draft = store.draft(from: t, on: store.plannerDay) } label: {
+                                Label(PlannerTemplateText.title(t), systemImage: PlannerTemplateText.symbol(t))
+                            }
+                        }
+                    } label: {
+                        Label("Wie früher", systemImage: "clock.arrow.circlepath")
+                    }
+                }
             } label: {
                 Label("Neu", systemImage: "plus")
             }
@@ -194,13 +218,14 @@ struct PlannerView: View {
         }
     }
 
-    private func newDraft(_ kind: PlannerDraft.Kind) -> PlannerDraft {
+    private func newDraft(_ kind: PlannerDraft.Kind, at minutes: Int? = nil) -> PlannerDraft {
         var d = PlannerDraft()
         d.kind = kind
         let day = DayKey.date(store.plannerDay) ?? Date()
         let cal = Calendar.current
         let hour = max(8, min(18, cal.component(.hour, from: Date()) + 1))
-        let start = cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
+        let start = minutes.flatMap { m in cal.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: day) }
+            ?? cal.date(bySettingHour: hour, minute: 0, second: 0, of: day) ?? day
         d.date = day
         d.start = start
         d.end = start.addingTimeInterval(kind == .uni ? 90 * 60 : kind == .klausur ? 90 * 60 : 60 * 60)
@@ -313,6 +338,8 @@ struct PlannerDayView: View {
     let day: String
     @Binding var showSettings: Bool
     let onSelect: (PlannerEntry) -> Void
+    /// A tap on free time in the timeline: minutes since midnight, rounded to a quarter hour.
+    var onCreate: ((Int) -> Void)? = nil
 
     var body: some View {
         let entries = store.plannerEntries(on: day)
@@ -343,7 +370,12 @@ struct PlannerDayView: View {
                         .padding(.vertical, 4)
                 }
                 PlannerTimeline(entries: timed, hours: hours, hourHeight: 62, compact: false, showLabels: true,
-                                isToday: day == store.today, onSelect: onSelect)
+                                isToday: day == store.today, onSelect: onSelect, onCreate: onCreate)
+                if onCreate != nil {
+                    Text("Tippe auf eine freie Stelle im Plan, um dort etwas einzutragen.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 28)
@@ -412,6 +444,7 @@ struct PlannerTimeline: View {
     let showLabels: Bool
     let isToday: Bool
     let onSelect: (PlannerEntry) -> Void
+    var onCreate: ((Int) -> Void)? = nil
 
     /// In the narrow week columns a lesson that is off (cancelled, skipped, replaced by Uni) and overlaps
     /// something that does take place would squeeze both into unreadable slivers. The week therefore shows
@@ -437,9 +470,21 @@ struct PlannerTimeline: View {
             let labelWidth: CGFloat = showLabels ? 44 : 0
             let width = max(10, geo.size.width - labelWidth)
             ZStack(alignment: .topLeading) {
+                if let onCreate {
+                    // Free time takes a tap; the blocks above it keep their own.
+                    Color.clear
+                        .frame(width: geo.size.width, height: height)
+                        .contentShape(.rect)
+                        .onTapGesture(coordinateSpace: .local) { p in
+                            let raw = Int((p.y / hourHeight) * 60) + hours.lowerBound * 60
+                            onCreate(max(0, min(23 * 60 + 45, (raw / 15) * 15)))
+                        }
+                        .accessibilityHidden(true)
+                }
                 ForEach(Array(hours), id: \.self) { h in
                     PlannerHourLine(hour: h, showLabel: showLabels)
                         .offset(y: CGFloat(h - hours.lowerBound) * hourHeight)
+                        .allowsHitTesting(false)
                 }
                 GlassEffectContainer(spacing: 4) {
                     ZStack(alignment: .topLeading) {

@@ -21,6 +21,36 @@ struct HistoryContent: View {
     @State private var window = 30
 
     var body: some View {
+        @Bindable var store = store
+        Group {
+            if store.historyPage == .labor {
+                LaborPage()
+            } else {
+                bilanz
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle(store.historyPage.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                Picker("Bereich", selection: $store.historyPage.animation(.smooth)) {
+                    ForEach(HistoryPage.allCases) { p in Text(p.title).tag(p) }
+                }
+                .pickerStyle(.segmented)
+                .frame(maxWidth: 240)
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Label("Einstellungen", systemImage: "gearshape")
+                }
+            }
+        }
+    }
+
+    private var bilanz: some View {
         ScrollView {
             VStack(spacing: 14) {
                 BalanceSection()
@@ -43,17 +73,6 @@ struct HistoryContent: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 28)
             .readableColumn()
-        }
-        .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle("Verlauf")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showSettings = true
-                } label: {
-                    Label("Einstellungen", systemImage: "gearshape")
-                }
-            }
         }
     }
 }

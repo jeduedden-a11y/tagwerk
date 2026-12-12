@@ -72,7 +72,7 @@ export class TagwerkSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl).setName("Ordner im Vault").setHeading();
-    const folder = (name: string, key: "dailyFolder" | "tasksFolder" | "appointmentsFolder" | "runsFolder" | "routesFolder" | "foodFolder" | "profilePath" | "schoolNotePath" | "wikiFolder" | "wikiExtraFolders" | "booksFolder" | "coversFolder", desc: string) =>
+    const folder = (name: string, key: "dailyFolder" | "tasksFolder" | "appointmentsFolder" | "runsFolder" | "routesFolder" | "foodFolder" | "experimentsFolder" | "gymFolder" | "profilePath" | "schoolNotePath" | "wikiFolder" | "wikiExtraFolders" | "booksFolder" | "coversFolder", desc: string) =>
       new Setting(containerEl).setName(name).setDesc(desc).addText((t) => t.setValue(s[key]).onChange(async (v) => {
         s[key] = v.trim().replace(/\/+$/, "");
         await p.saveSettings();
@@ -84,6 +84,8 @@ export class TagwerkSettingTab extends PluginSettingTab {
     folder("Laufrouten", "routesFolder", "GPX-Dateien der in der App aufgezeichneten Läufe");
     folder("Ernährung", "foodFolder", "Eine Notiz je Tag mit Mahlzeiten, Summen und Zielen");
     folder("Körperprofil", "profilePath", "Notiz mit Größe, Körperfett, Zielgewicht und den Prüfregeln");
+    folder("Training", "gymFolder", "Eine Notiz je Gym-Training, JJJJ-MM-TT.md mit Übungen, Sätzen und Muskelgruppen");
+    folder("Experimente", "experimentsFolder", "Eine Notiz je Experiment aus dem Labor, mit Losplan und Ergebnis");
     folder("Stundenplan-Änderungen", "schoolNotePath", "Notiz mit Stunden, die du in der App selbst als Entfall oder Fehlzeit markierst");
 
     new Setting(containerEl).setName("Notizen in der App").setHeading();

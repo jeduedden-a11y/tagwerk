@@ -43,16 +43,11 @@ struct RootView: View {
             Tab("Fitness", systemImage: "figure.run", value: AppTab.fitness) {
                 FitnessView(showSettings: $showSettings)
             }
-            Tab("Notizen", systemImage: "books.vertical.fill", value: AppTab.notizen) {
-                NotesView(showSettings: $showSettings)
+            // Notizen moved to Lernwerk; the fifth place of the iPhone bar belongs to Verlauf with Bilanz and Labor.
+            Tab("Verlauf", systemImage: "chart.bar.fill", value: AppTab.verlauf) {
+                HistoryView(showSettings: $showSettings)
             }
-            // The iPhone bar holds five tabs. A sixth, even a hidden one, makes the system add "Mehr" and moves
-            // Notizen in there, under a second navigation bar. On compact width Verlauf therefore opens from Heute.
-            if sizeClass != .compact {
-                Tab("Verlauf", systemImage: "chart.bar.fill", value: AppTab.verlauf) {
-                    HistoryView(showSettings: $showSettings)
-                }
-            }
+            .badge(store.laborBadge)
         }
         .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
@@ -88,21 +83,16 @@ struct RootView: View {
             SuggestionsSheet()
                 .environment(store)
         }
+        .sheet(item: $store.sprintWindow) { w in
+            SprintSheet(window: w)
+                .environment(store)
+        }
         .onChange(of: store.requestedTab) { _, t in
             guard let t else { return }
             withAnimation(.smooth) { show(t) }
             store.requestedTab = nil
         }
-        .onChange(of: sizeClass) { _, _ in
-            // Split View on the iPad can switch between the two layouts while Verlauf is open.
-            if sizeClass == .compact, tab == .verlauf { show(.verlauf) }
-            if sizeClass != .compact, store.showHistory {
-                store.showHistory = false
-                tab = .verlauf
-            }
-        }
         .onAppear {
-            if tab == .verlauf { show(.verlauf) }
             attachNotificationRoutes()
         }
         .task {
@@ -154,7 +144,20 @@ struct RootView: View {
             switch route {
             case .digest: target.showDigest = true
             case .suggestions: target.showSuggestions = true
-            case .balance: target.requestedTab = .verlauf
+            case .balance:
+                target.historyPage = .bilanz
+                target.requestedTab = .verlauf
+            case .labor:
+                target.historyPage = .labor
+                target.requestedTab = .verlauf
+            case .sprint(let w):
+                target.requestedTab = .heute
+                target.sprintWindow = w
+            case .sprintBegin:
+                target.refreshSprint()
+                target.beginSprintWork()
+            case .sprintDecline:
+                target.declineSprint()
             case .weight:
                 target.fitnessPage = .gewicht
                 target.requestedTab = .fitness
@@ -177,20 +180,16 @@ struct RootView: View {
         }
     }
 
-    /// Verlauf is a tab in regular width and a page pushed onto Heute in compact width.
     private func show(_ t: AppTab) {
-        if t == .verlauf, sizeClass == .compact {
-            tab = .heute
-            store.showHistory = true
-        } else {
-            tab = t
-        }
+        tab = t
     }
 
     private func handle(_ phase: ScenePhase) {
         switch phase {
         case .active:
             store.selectedDay = store.selectedDay > store.today ? store.today : store.selectedDay
+            store.refreshSprint()
+            store.finishCompletedExperiments()
             Task { await store.syncNow() }
             let mailDue: Bool
             if let last = store.state.lastMailCheck, Date().timeIntervalSince(last) < 6 * 3600 {
@@ -281,7 +280,7 @@ struct SyncAccessory: View {
         if case .failed(let message) = store.syncPhase { return ("exclamationmark.triangle.fill", "Übertragung fehlgeschlagen", message) }
         let held = store.heldForPlugin
         if held > 0 && held == store.state.outbox.count {
-            return ("puzzlepiece.extension", "\(held) Einträge warten auf das Plugin", "In Obsidian Tagwerk Bridge 1.2 installieren")
+            return ("puzzlepiece.extension", "\(held) Einträge warten auf das Plugin", "In Obsidian Tagwerk Bridge 1.5 installieren")
         }
         if !store.state.outbox.isEmpty { return ("arrow.up.circle", "\(store.state.outbox.count) Änderungen warten", "Werden gesendet, sobald Netz da ist") }
         let waiting = store.awaitingVault

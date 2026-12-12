@@ -38,6 +38,8 @@ final class Store {
     var requestedTab: AppTab?
     /// Verlauf pushed onto Heute (compact width, where it is not a tab).
     var showHistory = false
+    /// Verlauf: Bilanz or Labor.
+    var historyPage: HistoryPage = .bilanz
     var fitnessPage: FitnessPage = .ernaehrung
     var foodIndexReady = false
     let recorder = RunRecorder()
@@ -56,6 +58,12 @@ final class Store {
     @ObservationIgnored var pushTask: Task<Void, Never>?
     @ObservationIgnored private var journalTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var notifyTask: Task<Void, Never>?
+    /// Days for the suspicion search and the prognosis, rebuilt when the data changes (Store+Labor.swift).
+    @ObservationIgnored var insightCache: (key: String, days: [InsightDay])?
+    /// Freistunden-Sprint on the Lock Screen (Store+Sprint.swift).
+    @ObservationIgnored let sprintActivity = SprintLiveActivity()
+    /// The sprint sheet: the window it was opened for.
+    var sprintWindow: FreeWindow?
 
     static var fileURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -76,6 +84,7 @@ final class Store {
         plannerDay = DayKey.today()
         if demo { wiki.loadDemo(DemoData.wiki) }
         if let page = UserDefaults.standard.string(forKey: "TWFitness").flatMap(FitnessPage.init(rawValue:)) { fitnessPage = page }
+        if let page = UserDefaults.standard.string(forKey: "TWHistory").flatMap(HistoryPage.init(rawValue:)) { historyPage = page }
     }
 
     // MARK: Persistence
@@ -147,6 +156,7 @@ final class Store {
         for t in state.tasks { for m in t.pending.values { ids.insert(m.eventId) } }
         for a in state.appointments { if let m = a.pending { ids.insert(m.eventId) } }
         ids.formUnion(fitnessAwaiting)
+        ids.formUnion(laborAwaiting)
         let unsent = Set(state.outbox.map(\.id))
         return ids.subtracting(unsent).count
     }
@@ -329,7 +339,8 @@ final class Store {
         notifyTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             guard let self, !Task.isCancelled else { return }
-            await Notifier.reschedule(state: self.state, overdue: self.overdueCount, weekly: self.weeklyBalanceLine())
+            await Notifier.reschedule(state: self.state, overdue: self.overdueCount, weekly: self.weeklyBalanceLine(),
+                                      sprints: self.upcomingWindows, lots: self.lotNotes())
         }
     }
 

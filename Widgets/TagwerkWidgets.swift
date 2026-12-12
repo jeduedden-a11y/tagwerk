@@ -6,6 +6,7 @@ import WidgetKit
 struct TagwerkWidgets: WidgetBundle {
     var body: some Widget {
         RunLiveActivityWidget()
+        SprintLiveActivityWidget()
     }
 }
 
