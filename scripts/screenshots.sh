@@ -78,6 +78,9 @@ iphone_set() {
   for page in ernaehrung gym laufen gewicht; do
     shot "$udid" "$appearance-fitness-$page" -TWTab fitness -TWFitness "$page"
   done
+  shot "$udid" "$appearance-gym-unten" -TWTab fitness -TWFitness gym -TWScroll unten
+  shot "$udid" "$appearance-gym-training" -TWTab fitness -TWFitness gym -TWSheet training
+  shot "$udid" "$appearance-gym-uebungen" -TWTab fitness -TWFitness gym -TWSheet uebungen
 }
 
 if [ "$DEVICE" = "ipad" ]; then

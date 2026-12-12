@@ -30,6 +30,8 @@ struct FitnessView: View {
                 .animation(.smooth, value: store.fitnessPage)
             }
             .scrollDismissesKeyboard(.interactively)
+            // Screenshot runs only: -TWScroll unten starts the page at its end.
+            .defaultScrollAnchor(UserDefaults.standard.string(forKey: "TWScroll") == "unten" ? .bottom : nil)
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("Fitness")
             .navigationBarTitleDisplayMode(.inline)

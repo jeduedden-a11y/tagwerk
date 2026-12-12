@@ -26,6 +26,13 @@ struct GymPage: View {
             WorkoutEditor(workout: w, isNew: !store.state.workouts.contains { $0.id == w.id })
                 .environment(store)
         }
+        .task {
+            // Screenshot runs only: -TWSheet training opens a new training, -TWSheet uebungen also the exercise list.
+            let sheet = UserDefaults.standard.string(forKey: "TWSheet") ?? ""
+            guard sheet == "training" || sheet == "uebungen" else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            editing = starter()
+        }
     }
 
     /// A new training with the lead lift already in it, its last values as the ghost to beat.
@@ -460,6 +467,12 @@ struct WorkoutEditor: View {
                     }
                     .disabled(workout.exercises.allSatisfy { $0.workingSets.isEmpty })
                 }
+            }
+            .task {
+                // Screenshot runs only: -TWSheet uebungen.
+                guard isNew, UserDefaults.standard.string(forKey: "TWSheet") == "uebungen" else { return }
+                try? await Task.sleep(for: .milliseconds(700))
+                picking = true
             }
             .sheet(isPresented: $picking) {
                 ExercisePicker { ex in
