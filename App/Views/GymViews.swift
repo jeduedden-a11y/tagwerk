@@ -89,51 +89,70 @@ struct TodayGymCard: View {
 
 // MARK: - Body map
 
-/// Front and back of a figure; each muscle group shaded by its working sets in the last seven days.
+/// Training load as a lightness ramp of the Gym green: more sets are lighter on dark surfaces and darker
+/// on light ones, so the order reads the same in both appearances. Untrained muscles stay neutral grey.
+enum MuscleHeat {
+    static let cap = 20.0
+
+    private static func stops(dark: Bool) -> [(Double, (Double, Double, Double))] {
+        dark ? [(0, (0.11, 0.40, 0.18)), (0.5, (0.17, 0.78, 0.26)), (1, (0.68, 0.97, 0.74))]
+             : [(0, (0.72, 0.90, 0.76)), (0.5, (0.17, 0.72, 0.25)), (1, (0.04, 0.38, 0.12))]
+    }
+
+    static func color(_ sets: Double, dark: Bool) -> Color {
+        guard sets > 0 else { return Color.primary.opacity(dark ? 0.13 : 0.09) }
+        let t = min(sets, cap) / cap
+        let s = stops(dark: dark)
+        let i = t <= 0.5 ? 0 : 1
+        let (t0, a) = s[i]
+        let (t1, b) = s[i + 1]
+        let f = (t - t0) / (t1 - t0)
+        return Color(red: a.0 + (b.0 - a.0) * f, green: a.1 + (b.1 - a.1) * f, blue: a.2 + (b.2 - a.2) * f)
+    }
+
+    static func ramp(dark: Bool) -> LinearGradient {
+        LinearGradient(colors: [0.5, 5, 10, 15, 20].map { color($0, dark: dark) }, startPoint: .leading, endPoint: .trailing)
+    }
+}
+
+/// Front and back of an anatomical figure; every muscle group is filled by its working sets in the last
+/// seven days. Tapping a group selects it on both sides and shows its numbers.
 struct BodyMapCard: View {
     @Environment(Store.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selected: Muscle?
+    @State private var revealed = false
 
     var body: some View {
         let sets = store.weeklyMuscleSets
         VStack(alignment: .leading, spacing: 12) {
             CardHeader("Beanspruchte Muskeln", systemImage: "figure.strengthtraining.traditional",
                        insight: insight(sets))
-            HStack(spacing: 18) {
-                VStack(spacing: 4) {
-                    BodyFigure(front: true, sets: sets, selected: $selected)
-                    Text("Vorne").font(.caption).foregroundStyle(.secondary)
-                }
-                VStack(spacing: 4) {
-                    BodyFigure(front: false, sets: sets, selected: $selected)
-                    Text("Hinten").font(.caption).foregroundStyle(.secondary)
-                }
+            HStack(alignment: .top, spacing: 6) {
+                AnatomyFigure(front: true, sets: sets, selected: $selected, revealed: revealed)
+                AnatomyFigure(front: false, sets: sets, selected: $selected, revealed: revealed)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 260)
-            HStack(spacing: 10) {
-                ForEach([0.0, 4, 10, 20], id: \.self) { v in
-                    HStack(spacing: 4) {
-                        RoundedRectangle(cornerRadius: 3).fill(BodyFigure.color(v)).frame(width: 14, height: 10)
-                        Text(v == 0 ? "0" : v == 20 ? "20+" : "\(Int(v))").font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-                Text("Sätze in 7 Tagen").font(.caption2).foregroundStyle(.secondary)
-            }
-            .accessibilityHidden(true)
+            .frame(height: 340)
+            HeatLegend()
             if let m = selected {
-                detail(m, sets: sets[m] ?? 0)
+                MuscleDetail(muscle: m, sets: sets[m] ?? 0)
                     .transition(.opacity)
             }
         }
         .card()
-        .animation(.smooth, value: selected)
+        .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: selected)
+        .sensoryFeedback(.selection, trigger: selected)
+        .onAppear {
+            // The one moment of motion: the muscles take their colour once, from the feet up.
+            if reduceMotion { revealed = true } else { withAnimation { revealed = true } }
+        }
     }
 
     private func insight(_ sets: [Muscle: Double]) -> String {
         let trained = sets.filter { $0.value > 0 }
-        if trained.isEmpty { return "Diese Woche noch kein Training erfasst. Tippe auf eine Muskelgruppe für Details." }
+        if trained.isEmpty { return "Diese Woche noch kein Training erfasst. Tippe auf einen Muskel für Details." }
         let low = Muscle.allCases.filter { (sets[$0] ?? 0) > 0 && (sets[$0] ?? 0) < Muscle.weeklyRange.lowerBound }
         let most = trained.values.max() ?? 0
         let tops = Muscle.allCases.filter { (sets[$0] ?? 0) == most }
@@ -146,127 +165,199 @@ struct BodyMapCard: View {
         }
         return text
     }
+}
 
-    private func detail(_ m: Muscle, sets: Double) -> some View {
-        let last = StrengthStats.lastTrained(store.state.workouts, muscle: m)
-        let recovered = StrengthStats.isRecovered(store.state.workouts, muscle: m, today: store.today)
+struct AnatomyFigure: View {
+    let front: Bool
+    let sets: [Muscle: Double]
+    @Binding var selected: Muscle?
+    var revealed: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        let parts = front ? BodyArt.frontPaths : BodyArt.backPaths
+        let dark = scheme == .dark
+        VStack(spacing: 6) {
+            ZStack {
+                ArtShape(art: BodyArt.silhouettePath)
+                    .fill(LinearGradient(colors: [Color.primary.opacity(dark ? 0.11 : 0.09), Color.primary.opacity(dark ? 0.05 : 0.04)],
+                                         startPoint: .top, endPoint: .bottom))
+                    .onTapGesture { selected = nil }
+                    .accessibilityHidden(true)
+                ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
+                    muscle(part.muscle, path: part.path, index: i, count: parts.count, dark: dark)
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(front ? "Körper von vorne" : "Körper von hinten")
+            Text(front ? "Vorne" : "Hinten").font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func muscle(_ m: Muscle, path: Path, index: Int, count: Int, dark: Bool) -> some View {
+        let value = sets[m] ?? 0
+        let isSelected = selected == m
+        let shape = ArtShape(art: path)
+        let tint = MuscleHeat.color(revealed ? value : 0, dark: dark)
+        // Feet first: the list runs head to toe, so the delay counts down.
+        let delay = Double(count - index) * 0.035
+        return shape
+            .fill(tint.gradient)
+            .opacity(selected == nil || isSelected ? 1 : 0.4)
+            .overlay {
+                if isSelected { shape.stroke(Color.primary, lineWidth: 1.5) }
+            }
+            .shadow(color: isSelected && !reduceTransparency ? MuscleHeat.color(max(value, 10), dark: dark).opacity(0.75) : .clear, radius: 8)
+            .contentShape(shape)
+            .onTapGesture { selected = isSelected ? nil : m }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.6).delay(delay), value: revealed)
+            .accessibilityElement()
+            .accessibilityLabel(m.label)
+            .accessibilityValue("\(StrengthFormat.kg(value)) Sätze in sieben Tagen, Richtwert 10 bis 20")
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selected = isSelected ? nil : m }
+    }
+}
+
+/// The colour scale under the figure: the numbers say what the shades mean.
+struct HeatLegend: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Capsule()
+                .fill(MuscleHeat.ramp(dark: scheme == .dark))
+                .frame(height: 8)
+                .overlay {
+                    GeometryReader { geo in
+                        Rectangle().fill(Color.primary.opacity(0.55)).frame(width: 1.5, height: 14)
+                            .position(x: geo.size.width / 2, y: geo.size.height / 2)
+                    }
+                }
+            HStack {
+                Text("1 Satz")
+                Spacer()
+                Text("10 · Richtwert")
+                Spacer()
+                Text("20+")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Farbskala")
+        .accessibilityValue("Je mehr Sätze in sieben Tagen, desto kräftiger das Grün; grau heißt nicht trainiert.")
+    }
+}
+
+struct MuscleDetail: View {
+    @Environment(Store.self) private var store
+    @Environment(\.colorScheme) private var scheme
+    let muscle: Muscle
+    let sets: Double
+
+    var body: some View {
+        let last = StrengthStats.lastTrained(store.state.workouts, muscle: muscle)
+        let recovered = StrengthStats.isRecovered(store.state.workouts, muscle: muscle, today: store.today)
         let lastText = last.map { l -> String in
             let d = DayKey.distance(from: l, to: store.today) ?? 0
             return d == 0 ? "heute" : d == 1 ? "gestern" : "vor \(d) Tagen"
         } ?? "noch nie erfasst"
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(m.label).font(.subheadline.weight(.semibold))
-            Text("\(StrengthFormat.kg(sets)) Sätze in 7 Tagen (Richtwert 10–20) · zuletzt \(lastText) · \(recovered ? "erholt" : "noch in der Erholung")")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: last == nil ? "circle.dashed" : recovered ? "checkmark.circle.fill" : "hourglass.circle.fill")
+                .font(.title2)
+                .foregroundStyle(last == nil ? Color.secondary : recovered ? Color.onTrack : Color.offTrack)
+                .symbolEffect(.bounce, value: muscle)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(muscle.label).font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 8)
+                    Text("\(StrengthFormat.kg(sets)) von 10–20 Sätzen").font(.footnote).foregroundStyle(.secondary).monospacedDigit()
+                }
+                GeometryReader { geo in
+                    let w = geo.size.width
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.primary.opacity(0.08))
+                        Capsule().fill(MuscleHeat.ramp(dark: scheme == .dark))
+                            .frame(width: w)
+                            .mask(alignment: .leading) { Capsule().frame(width: max(6, w * min(sets, 20) / 20)) }
+                        Rectangle().fill(Color.primary.opacity(0.5)).frame(width: 1.5).offset(x: w / 2)
+                    }
+                }
+                .frame(height: 6)
+                Text(last == nil ? "Noch nie erfasst" : "Zuletzt \(lastText) · \(recovered ? "erholt" : "noch in der Erholung")")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+        .background(Color.primary.opacity(0.05), in: .rect(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 
-/// A stylised figure in a 100 × 180 grid; muscles are rounded shapes laid over a quiet silhouette.
-struct BodyFigure: View {
-    let front: Bool
-    let sets: [Muscle: Double]
-    @Binding var selected: Muscle?
-
-    static func color(_ sets: Double) -> Color {
-        sets <= 0 ? Color.primary.opacity(0.10) : Color.gym.opacity(min(1, 0.28 + sets / 20 * 0.72))
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let size = fitted(geo.size)
-            ZStack {
-                UnitShape(parts: BodyFigure.silhouette).fill(Color.primary.opacity(0.06))
-                UnitShape(parts: [CGRect(x: 40, y: 2, width: 20, height: 20)], radius: 0.5).fill(Color.primary.opacity(0.10))
-                ForEach(BodyFigure.regions(front: front), id: \.muscle) { r in
-                    let shape = UnitShape(parts: r.parts)
-                    shape
-                        .fill(BodyFigure.color(sets[r.muscle] ?? 0))
-                        .overlay {
-                            if selected == r.muscle {
-                                shape.stroke(Color.primary, lineWidth: 2)
-                            }
-                        }
-                        .contentShape(shape)
-                        .onTapGesture { selected = selected == r.muscle ? nil : r.muscle }
-                        .accessibilityElement()
-                        .accessibilityLabel(r.muscle.label)
-                        .accessibilityValue("\(StrengthFormat.kg(sets[r.muscle] ?? 0)) Sätze in sieben Tagen")
-                        .accessibilityAddTraits(.isButton)
-                }
-            }
-            .frame(width: size.width, height: size.height)
-            .position(x: geo.size.width / 2, y: geo.size.height / 2)
-        }
-    }
-
-    private func fitted(_ s: CGSize) -> CGSize {
-        let ratio: CGFloat = 100 / 180
-        return s.width / s.height > ratio ? CGSize(width: s.height * ratio, height: s.height) : CGSize(width: s.width, height: s.width / ratio)
-    }
-
-    static let silhouette: [CGRect] = [
-        CGRect(x: 45, y: 20, width: 10, height: 8),      // neck
-        CGRect(x: 30, y: 27, width: 40, height: 62),     // torso
-        CGRect(x: 15, y: 32, width: 14, height: 68),     // left arm
-        CGRect(x: 71, y: 32, width: 14, height: 68),     // right arm
-        CGRect(x: 32, y: 86, width: 17, height: 90),     // left leg
-        CGRect(x: 51, y: 86, width: 17, height: 90),     // right leg
-    ]
-
-    struct Region {
-        var muscle: Muscle
-        var parts: [CGRect]
-    }
-
-    static func regions(front: Bool) -> [Region] {
-        if front {
-            return [
-                Region(muscle: .schulterVorne, parts: [CGRect(x: 22, y: 30, width: 13, height: 13), CGRect(x: 65, y: 30, width: 13, height: 13)]),
-                Region(muscle: .schulterSeite, parts: [CGRect(x: 16, y: 33, width: 7, height: 12), CGRect(x: 77, y: 33, width: 7, height: 12)]),
-                Region(muscle: .brust, parts: [CGRect(x: 35, y: 32, width: 14.5, height: 15), CGRect(x: 50.5, y: 32, width: 14.5, height: 15)]),
-                Region(muscle: .bizeps, parts: [CGRect(x: 17, y: 46, width: 10, height: 20), CGRect(x: 73, y: 46, width: 10, height: 20)]),
-                Region(muscle: .unterarme, parts: [CGRect(x: 16, y: 68, width: 10, height: 28), CGRect(x: 74, y: 68, width: 10, height: 28)]),
-                Region(muscle: .bauch, parts: [CGRect(x: 43, y: 50, width: 14, height: 32)]),
-                Region(muscle: .seitlicherBauch, parts: [CGRect(x: 35, y: 52, width: 7, height: 26), CGRect(x: 58, y: 52, width: 7, height: 26)]),
-                Region(muscle: .quadrizeps, parts: [CGRect(x: 33, y: 92, width: 12, height: 42), CGRect(x: 55, y: 92, width: 12, height: 42)]),
-                Region(muscle: .adduktoren, parts: [CGRect(x: 45, y: 92, width: 4, height: 26), CGRect(x: 51, y: 92, width: 4, height: 26)]),
-                Region(muscle: .waden, parts: [CGRect(x: 34, y: 140, width: 10, height: 30), CGRect(x: 56, y: 140, width: 10, height: 30)]),
-            ]
-        }
-        return [
-            Region(muscle: .obererRuecken, parts: [CGRect(x: 36, y: 27, width: 28, height: 18)]),
-            Region(muscle: .schulterHinten, parts: [CGRect(x: 22, y: 31, width: 13, height: 12), CGRect(x: 65, y: 31, width: 13, height: 12)]),
-            Region(muscle: .schulterSeite, parts: [CGRect(x: 16, y: 33, width: 7, height: 12), CGRect(x: 77, y: 33, width: 7, height: 12)]),
-            Region(muscle: .trizeps, parts: [CGRect(x: 17, y: 46, width: 10, height: 20), CGRect(x: 73, y: 46, width: 10, height: 20)]),
-            Region(muscle: .unterarme, parts: [CGRect(x: 16, y: 68, width: 10, height: 28), CGRect(x: 74, y: 68, width: 10, height: 28)]),
-            Region(muscle: .latissimus, parts: [CGRect(x: 33, y: 46, width: 13, height: 26), CGRect(x: 54, y: 46, width: 13, height: 26)]),
-            Region(muscle: .untererRuecken, parts: [CGRect(x: 43, y: 66, width: 14, height: 18)]),
-            Region(muscle: .gesaess, parts: [CGRect(x: 34, y: 86, width: 15, height: 16), CGRect(x: 51, y: 86, width: 15, height: 16)]),
-            Region(muscle: .beinbeuger, parts: [CGRect(x: 33, y: 104, width: 13, height: 32), CGRect(x: 54, y: 104, width: 13, height: 32)]),
-            Region(muscle: .waden, parts: [CGRect(x: 34, y: 140, width: 10, height: 30), CGRect(x: 56, y: 140, width: 10, height: 30)]),
-        ]
-    }
-}
-
-/// Rounded rectangles given in a 100 × 180 grid, scaled into the drawing rect.
-struct UnitShape: Shape {
-    var parts: [CGRect]
-    /// Corner radius relative to the shorter side (0.5 = capsule).
-    var radius: CGFloat = 0.42
+/// A path drawn in the 200 × 440 grid of `BodyArt`, scaled to fit and centred.
+struct ArtShape: Shape {
+    let art: Path
 
     func path(in rect: CGRect) -> Path {
-        let sx = rect.width / 100
-        let sy = rect.height / 180
+        let s = min(rect.width / BodyArt.size.width, rect.height / BodyArt.size.height)
+        let dx = rect.minX + (rect.width - BodyArt.size.width * s) / 2
+        let dy = rect.minY + (rect.height - BodyArt.size.height * s) / 2
+        return art.applying(CGAffineTransform(a: s, b: 0, c: 0, d: s, tx: dx, ty: dy))
+    }
+}
+
+extension BodyArt {
+    static let silhouettePath = BodyArt.parse(BodyArt.silhouette)
+    static let frontPaths: [(muscle: Muscle, path: Path)] = BodyArt.front.map { (muscle: $0.muscle, path: BodyArt.merged($0.paths)) }
+    static let backPaths: [(muscle: Muscle, path: Path)] = BodyArt.back.map { (muscle: $0.muscle, path: BodyArt.merged($0.paths)) }
+
+    static func merged(_ ds: [String]) -> Path {
         var p = Path()
-        for r in parts {
-            let rr = CGRect(x: rect.minX + r.minX * sx, y: rect.minY + r.minY * sy, width: r.width * sx, height: r.height * sy)
-            let c = min(rr.width, rr.height) * radius
-            p.addRoundedRect(in: rr, cornerSize: CGSize(width: c, height: c), style: .continuous)
+        for d in ds { p.addPath(parse(d)) }
+        return p
+    }
+
+    /// The subset of SVG path data the generator writes: absolute M, L, C and Z.
+    static func parse(_ d: String) -> Path {
+        var p = Path()
+        let tokens = d.split(whereSeparator: { $0 == " " || $0 == "," }).map(String.init)
+        var i = 0
+        var command = "M"
+        func point() -> CGPoint? {
+            guard i + 1 < tokens.count, let x = Double(tokens[i]), let y = Double(tokens[i + 1]) else { return nil }
+            i += 2
+            return CGPoint(x: x, y: y)
+        }
+        while i < tokens.count {
+            let t = tokens[i]
+            if let c = t.first, c.isLetter {
+                command = t
+                i += 1
+                if command == "Z" { p.closeSubpath() }
+                continue
+            }
+            switch command {
+            case "M":
+                guard let a = point() else { return p }
+                p.move(to: a)
+                command = "L"
+            case "L":
+                guard let a = point() else { return p }
+                p.addLine(to: a)
+            case "C":
+                guard let c1 = point(), let c2 = point(), let e = point() else { return p }
+                p.addCurve(to: e, control1: c1, control2: c2)
+            default:
+                i += 1
+            }
         }
         return p
     }
@@ -276,6 +367,7 @@ struct UnitShape: Shape {
 
 struct WeeklySetsCard: View {
     @Environment(Store.self) private var store
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let sets = store.weeklyMuscleSets
@@ -293,7 +385,7 @@ struct WeeklySetsCard: View {
                             ZStack(alignment: .leading) {
                                 Capsule().fill(Color.primary.opacity(0.08))
                                 Rectangle().fill(Color.gym.opacity(0.18)).frame(width: scale(20) - scale(10)).offset(x: scale(10))
-                                Capsule().fill(Color.gym).frame(width: max(4, scale(n)))
+                                Capsule().fill(MuscleHeat.color(n, dark: scheme == .dark).gradient).frame(width: max(4, scale(n)))
                             }
                         }
                         .frame(height: 10)
