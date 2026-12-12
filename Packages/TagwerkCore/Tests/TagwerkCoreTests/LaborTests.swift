@@ -314,6 +314,9 @@ final class LaborTests: XCTestCase {
         XCTAssertEqual(WorkoutSet(kg: 62.5, reps: 7).e1rm!, 77.08, accuracy: 0.01)
         XCTAssertNil(WorkoutSet(kg: 40, reps: 20).e1rm)
         XCTAssertEqual(StrengthFormat.set(WorkoutSet(kg: 62.5, reps: 7)), "62,5 × 7")
+        XCTAssertEqual(StrengthFormat.set(WorkoutSet(kg: 61.25, reps: 8)), "61,25 × 8")
+        XCTAssertEqual(StrengthFormat.kg(60), "60")
+        XCTAssertEqual(StrengthFormat.kg(4.5), "4,5")
     }
 
     func testProgressionAndGhost() {

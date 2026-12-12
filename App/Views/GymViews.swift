@@ -135,9 +135,15 @@ struct BodyMapCard: View {
         let trained = sets.filter { $0.value > 0 }
         if trained.isEmpty { return "Diese Woche noch kein Training erfasst. Tippe auf eine Muskelgruppe für Details." }
         let low = Muscle.allCases.filter { (sets[$0] ?? 0) > 0 && (sets[$0] ?? 0) < Muscle.weeklyRange.lowerBound }
-        let top = trained.max { $0.value < $1.value }!
-        var text = "Am meisten: \(top.key.label) mit \(StrengthFormat.kg(top.value)) Sätzen."
-        if !low.isEmpty { text += " Unter dem Richtwert von 10: \(low.prefix(3).map(\.label).joined(separator: ", "))." }
+        let most = trained.values.max() ?? 0
+        let tops = Muscle.allCases.filter { (sets[$0] ?? 0) == most }
+        var text = "Am meisten: \(tops.prefix(3).map(\.label).joined(separator: ", ")) mit \(tops.count > 1 ? "je " : "")\(StrengthFormat.kg(most)) Sätzen."
+        if low.count == trained.count {
+            text += " Alle trainierten Gruppen liegen noch unter dem Richtwert von 10 Sätzen pro Woche."
+        } else {
+            let rest = low.filter { !tops.contains($0) }
+            if !rest.isEmpty { text += " Unter dem Richtwert von 10: \(rest.prefix(3).map(\.label).joined(separator: ", "))." }
+        }
         return text
     }
 
@@ -339,7 +345,7 @@ struct LeadCurvesCard: View {
                         Text(c.exercise.name).font(.subheadline)
                         Spacer(minLength: 8)
                         if let last = c.points.last {
-                            Text("\(StrengthFormat.kg(last.e1rm)) kg").font(.subheadline.weight(.semibold)).monospacedDigit()
+                            Text("\(StatsFormat.decimal(last.e1rm)) kg").font(.subheadline.weight(.semibold)).monospacedDigit()
                         }
                         if let t = c.trend {
                             Text("\(StatsFormat.signed(t)) %/Woche")
@@ -377,14 +383,14 @@ struct WorkoutHistoryCard: View {
                 CardHeader("Frühere Trainings", systemImage: "clock.arrow.circlepath")
                 ForEach(shown) { w in
                     Button { onEdit(w) } label: {
-                        HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text(Format.dayTitle(w.date)).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
-                            Spacer(minLength: 8)
                             Text(line(w))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                                .multilineTextAlignment(.leading)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -503,7 +509,7 @@ struct ExerciseSection: View {
         let lib = store.exercise(exercise.exerciseId)
         let prev = StrengthStats.previous(store.state.workouts, exerciseId: exercise.exerciseId, before: day)
         Section {
-            TextField("Maschine oder Variante, z. B. Gym80", text: Binding(get: { exercise.machine ?? "" }, set: { exercise.machine = $0.isEmpty ? nil : $0 }))
+            TextField("Maschine, z. B. Gym80", text: Binding(get: { exercise.machine ?? "" }, set: { exercise.machine = $0.isEmpty ? nil : $0 }))
             TextField("Einstellung, z. B. Sitz 4", text: Binding(get: { exercise.setting ?? "" }, set: { exercise.setting = $0.isEmpty ? nil : $0 }))
             if let prev {
                 VStack(alignment: .leading, spacing: 3) {

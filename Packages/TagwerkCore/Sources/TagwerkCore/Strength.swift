@@ -419,9 +419,11 @@ public enum StrengthStats {
 }
 
 public enum StrengthFormat {
+    /// Up to two decimals, so 1,25-kg plates stay exact: "61,25", "62,5", "60".
     public static func kg(_ v: Double) -> String {
-        let rounded = (v * 10).rounded() / 10
-        return rounded == rounded.rounded() ? String(Int(rounded)) : StatsFormat.decimal(rounded)
+        let r = (v * 100).rounded() / 100
+        if r == r.rounded() { return String(Int(r)) }
+        return (r * 10 == (r * 10).rounded()) ? StatsFormat.decimal(r, digits: 1) : StatsFormat.decimal(r, digits: 2)
     }
 
     /// "62,5 × 7"

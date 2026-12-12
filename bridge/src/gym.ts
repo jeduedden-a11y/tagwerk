@@ -95,7 +95,9 @@ const de = (x: number, digits = 1) => {
 const working = (e: WorkoutExercise) => e.sets.filter((s) => !s.warmup && s.reps > 0);
 const e1rm = (s: WorkoutSet) => (s.kg > 0 && s.reps >= 1 && s.reps <= 12 ? (s.reps === 1 ? s.kg : s.kg * (1 + s.reps / 30)) : null);
 const topSet = (e: WorkoutExercise) => working(e).reduce<WorkoutSet | null>((best, s) => ((e1rm(s) ?? 0) > (best ? e1rm(best) ?? 0 : -1) ? s : best), null);
-const setText = (s: WorkoutSet) => (s.kg > 0 ? `${de(s.kg)} × ${s.reps}` : `${s.reps} Wdh.`);
+// Up to two decimals, so 1,25-kg plates stay exact: "61,25", "62,5", "60".
+const kgText = (x: number) => String(Math.round(x * 100) / 100).replace(".", ",");
+const setText = (s: WorkoutSet) => (s.kg > 0 ? `${kgText(s.kg)} × ${s.reps}` : `${s.reps} Wdh.`);
 
 export function setsPerMuscle(w: Workout): Record<string, number> {
   const out: Record<string, number> = {};
