@@ -21,6 +21,7 @@ import {
   JOURNAL_END,
   JOURNAL_START,
 } from "./markdown";
+import { DEFAULT_ESSAYS_FOLDER, essayNotePath, essayPagePath, isEssayNote, renderEssayNote } from "./essays";
 import { base64Bytes, bookCoverName, bookNotePath, cardHasIsbn, DEFAULT_BOOKS_FOLDER, DEFAULT_COVERS_FOLDER, renderBookCard } from "./books";
 import { findLearnBlock, learnHash, learnKey, normalizeLearn, renderLearnBlock, renderLearnInner, upsertLearnBlock } from "./learn";
 import { fcDays, parseSchoolNote, recurrenceOf, renderSchoolNote, upsertOverride } from "./planner";
@@ -37,6 +38,8 @@ import type {
   FoodDayEvent,
   HabitConfig,
   LearnNoteEvent,
+  EssayPageEvent,
+  EssaySubmitEvent,
   ProfileSetEvent,
   SchoolOverrideEvent,
   RunAddEvent,
@@ -66,6 +69,8 @@ export interface FolderSettings {
   booksFolder?: string;
   /** Cover images of the books; "Cover" when not set. */
   coversFolder?: string;
+  /** Handwritten essays and their feedback (plugin 1.6); "Essays" when not set. */
+  essaysFolder?: string;
   /** Experiment notes of the Labor (plugin 1.5). */
   experimentsFolder?: string;
   /** One note per gym training (plugin 1.5). */
@@ -639,6 +644,24 @@ async function applyBookAdd(ctx: ApplyContext, ev: BookAddEvent): Promise<void> 
   await ctx.vault.create(path, renderBookCard(ev, coverFile));
 }
 
+/** A page of an essay. Sent again after a broken connection, it stays as it is. */
+async function applyEssayPage(ctx: ApplyContext, ev: EssayPageEvent): Promise<void> {
+  const path = essayPagePath(ctx.folders.essaysFolder || DEFAULT_ESSAYS_FOLDER, ev.essayId, ev.page);
+  if (await ctx.vault.exists(path)) return;
+  await ctx.vault.createBinary(path, base64Bytes(ev.image));
+}
+
+/** The note of an essay, unless it is there already; feedback written into it is never touched. */
+async function applyEssaySubmit(ctx: ApplyContext, ev: EssaySubmitEvent): Promise<void> {
+  const folder = (ctx.folders.essaysFolder || DEFAULT_ESSAYS_FOLDER).replace(/\/+$/, "");
+  for (const p of await ctx.vault.list(folder)) {
+    if (isEssayNote((await ctx.vault.read(p)).slice(0, 4000), ev.essayId)) return;
+  }
+  let n = 1;
+  while (await ctx.vault.exists(essayNotePath(folder, ev, n))) n++;
+  await ctx.vault.create(essayNotePath(folder, ev, n), renderEssayNote(folder, ev));
+}
+
 export async function applyEvent(ctx: ApplyContext, ev: BridgeEvent): Promise<void> {
   validateEvent(ev);
   switch (ev.type) {
@@ -672,6 +695,10 @@ export async function applyEvent(ctx: ApplyContext, ev: BridgeEvent): Promise<vo
       return applyLearnNote(ctx, ev);
     case "book.add":
       return applyBookAdd(ctx, ev);
+    case "essay.page":
+      return applyEssayPage(ctx, ev);
+    case "essay.submit":
+      return applyEssaySubmit(ctx, ev);
   }
 }
 

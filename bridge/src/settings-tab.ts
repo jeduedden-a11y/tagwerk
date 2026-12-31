@@ -72,7 +72,7 @@ export class TagwerkSettingTab extends PluginSettingTab {
       });
 
     new Setting(containerEl).setName("Ordner im Vault").setHeading();
-    const folder = (name: string, key: "dailyFolder" | "tasksFolder" | "appointmentsFolder" | "runsFolder" | "routesFolder" | "foodFolder" | "experimentsFolder" | "gymFolder" | "profilePath" | "schoolNotePath" | "wikiFolder" | "wikiExtraFolders" | "booksFolder" | "coversFolder", desc: string) =>
+    const folder = (name: string, key: "dailyFolder" | "tasksFolder" | "appointmentsFolder" | "runsFolder" | "routesFolder" | "foodFolder" | "experimentsFolder" | "gymFolder" | "profilePath" | "schoolNotePath" | "wikiFolder" | "wikiExtraFolders" | "booksFolder" | "coversFolder" | "essaysFolder", desc: string) =>
       new Setting(containerEl).setName(name).setDesc(desc).addText((t) => t.setValue(s[key]).onChange(async (v) => {
         s[key] = v.trim().replace(/\/+$/, "");
         await p.saveSettings();
@@ -102,6 +102,9 @@ export class TagwerkSettingTab extends PluginSettingTab {
     new Setting(containerEl).setName("Bibliothek (Lernwerk)").setHeading();
     folder("Buchkarten", "booksFolder", "Hier legt die App Bücher an, die du mit der Kamera scannst. Gleiche ISBN: die vorhandene Karte bleibt unverändert.");
     folder("Cover", "coversFolder", "Coverbilder der gescannten Bücher");
+
+    new Setting(containerEl).setName("Essays (Lernwerk)").setHeading();
+    folder("Essays", "essaysFolder", "Hier landen die abfotografierten Essays. Aufgabe und Feedback gehen immer mit in die Kopie für die App, die Fotos in _Fotos bleiben im Vault.");
 
     new Setting(containerEl).setName("Gewohnheiten").setHeading();
     containerEl.createEl("p", {

@@ -8,6 +8,7 @@
  *
  * Keep this file in sync with Packages/TagwerkCore/Sources/TagwerkCore/Protocol.swift.
  */
+import { ESSAY_ID_RE, MAX_PAGE_CHARS, MAX_PAGES } from "./essays";
 import type { Experiment as LaborExperiment } from "./labor";
 import type { Workout as GymWorkout } from "./gym";
 import { experimentProblem } from "./labor";
@@ -322,6 +323,36 @@ export interface BookAddEvent extends EventBase {
   cover?: string | null;
 }
 
+/** One photographed page of a handwritten essay (plugin 1.6, feature "essays"). Sent by Lernwerk before essay.submit. */
+export interface EssayPageEvent extends EventBase {
+  type: "essay.page";
+  essayId: string;
+  /** From 1. */
+  page: number;
+  /** JPEG as base64. */
+  image: string;
+}
+
+/** The essay itself: the note with the task, its photos and room for the feedback. */
+export interface EssaySubmitEvent extends EventBase {
+  type: "essay.submit";
+  essayId: string;
+  date: string;
+  title: string;
+  /** The task as shown in the app, Markdown. */
+  prompt: string;
+  promptId?: string | null;
+  /** "tara", "ppe", "eroerterung", "eigen", "klausur" ... */
+  format: string;
+  /** "ganz", "einleitung", "gegen" ... */
+  part: string;
+  lang: "de" | "en";
+  minutes?: number | null;
+  pages: number;
+  /** What the learner wants looked at. */
+  note?: string | null;
+}
+
 /** ISBN-13 with a valid check digit. */
 export function isIsbn13(s: unknown): s is string {
   if (typeof s !== "string" || !/^97[89]\d{10}$/.test(s)) return false;
@@ -344,11 +375,13 @@ export type BridgeEvent =
   | ProfileSetEvent
   | LearnNoteEvent
   | BookAddEvent
+  | EssayPageEvent
+  | EssaySubmitEvent
   | ExperimentSetEvent
   | WorkoutSetEvent;
 
 /** Event families this plugin understands; the app holds back events of families not listed. */
-export const FEATURES = ["runs", "food", "profile", "planner", "wiki", "lernen", "buecher", "labor", "gym"] as const;
+export const FEATURES = ["runs", "food", "profile", "planner", "wiki", "lernen", "buecher", "labor", "gym", "essays"] as const;
 
 /** Plaintext of one inbox file. */
 export interface InboxBatch {
@@ -723,6 +756,24 @@ export function validateEvent(ev: BridgeEvent): void {
       if (ev.cover != null && (typeof ev.cover !== "string" || ev.cover.length > 900_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(ev.cover))) fail("cover");
       return;
     }
+    case "essay.page":
+      if (typeof ev.essayId !== "string" || !ESSAY_ID_RE.test(ev.essayId)) fail("essayId");
+      if (!Number.isInteger(ev.page) || ev.page < 1 || ev.page > MAX_PAGES) fail("page");
+      // "/9j/" is the start of every JPEG in base64
+      if (typeof ev.image !== "string" || ev.image.length > MAX_PAGE_CHARS || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(ev.image)) fail("image");
+      return;
+    case "essay.submit":
+      if (typeof ev.essayId !== "string" || !ESSAY_ID_RE.test(ev.essayId)) fail("essayId");
+      if (!isDate(ev.date)) fail("date");
+      if (typeof ev.title !== "string" || !ev.title.trim() || ev.title.length > 200) fail("title");
+      if (typeof ev.prompt !== "string" || !ev.prompt.trim() || ev.prompt.length > 20_000) fail("prompt");
+      if (ev.promptId != null && (typeof ev.promptId !== "string" || !/^[a-z0-9-]{1,60}$/.test(ev.promptId))) fail("promptId");
+      for (const k of ["format", "part"] as const) if (typeof ev[k] !== "string" || !/^[a-z0-9-]{1,30}$/.test(ev[k])) fail(k);
+      if (ev.lang !== "de" && ev.lang !== "en") fail("lang");
+      if (ev.minutes != null && (!Number.isInteger(ev.minutes) || ev.minutes < 0 || ev.minutes > 1000)) fail("minutes");
+      if (!Number.isInteger(ev.pages) || ev.pages < 1 || ev.pages > MAX_PAGES) fail("pages");
+      if (ev.note != null && (typeof ev.note !== "string" || ev.note.length > 4000)) fail("note");
+      return;
     case "experiment.set": {
       const problem = experimentProblem(ev.experiment);
       if (problem) fail(`experiment: ${problem}`);

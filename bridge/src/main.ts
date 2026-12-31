@@ -3,6 +3,7 @@ import { DEFAULT_FITNESS_FOLDERS, type ApplyContext, type FolderSettings } from 
 import { Bridge, emptyState, SNAPSHOT_PATH, type BridgeConfig, type BridgeState, type SyncReport } from "./bridge";
 import { open } from "./crypto";
 import { GitHubRepo, type Http } from "./github";
+import { DEFAULT_ESSAYS_FOLDER } from "./essays";
 import { ObsidianVault } from "./obsidian-vault";
 import { DEFAULT_HABITS, type HabitConfig } from "./protocol";
 import { TagwerkSettingTab } from "./settings-tab";
@@ -28,6 +29,8 @@ export interface TagwerkSettings {
   /** Cards and covers of books the app adds after a scan. */
   booksFolder: string;
   coversFolder: string;
+  /** Essays photographed in Lernwerk, with their feedback. */
+  essaysFolder: string;
   wikiEnabled: boolean;
   intervalMinutes: number;
   snapshotDays: number;
@@ -51,6 +54,7 @@ export const DEFAULT_SETTINGS: TagwerkSettings = {
   wikiExtraFolders: "Bücher, Cover",
   booksFolder: "Bücher",
   coversFolder: "Cover",
+  essaysFolder: DEFAULT_ESSAYS_FOLDER,
   wikiEnabled: true,
   intervalMinutes: 5,
   snapshotDays: 400,
@@ -126,6 +130,7 @@ export default class TagwerkBridgePlugin extends Plugin {
       schoolNotePath: this.settings.schoolNotePath,
       booksFolder: this.settings.booksFolder,
       coversFolder: this.settings.coversFolder,
+      essaysFolder: this.settings.essaysFolder,
       habits: this.settings.habits,
     };
   }
@@ -140,7 +145,8 @@ export default class TagwerkBridgePlugin extends Plugin {
       snapshotDays: this.settings.snapshotDays,
       textDays: this.settings.textDays,
       wikiFolder: this.settings.wikiEnabled ? this.settings.wikiFolder.trim() : "",
-      wikiExtraFolders: this.settings.wikiExtraFolders
+      // the essays always travel along: without them the feedback would not reach the app
+      wikiExtraFolders: `${this.settings.wikiExtraFolders},${this.settings.essaysFolder || DEFAULT_ESSAYS_FOLDER}`
         .split(",")
         .map((f) => f.trim().replace(/\/+$/, ""))
         .filter(Boolean),
